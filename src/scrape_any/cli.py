@@ -34,6 +34,7 @@ examples:
   scrape-any --maps "cafes in Berlin" "bakeries in Berlin" -F jsonl -o berlin.jsonl
   scrape-any --licenses chicago --since 7d --license-type restaurant -F csv -o new.csv
   scrape-any --licenses chicago,nyc --since 3d --licenses-enrich -F csv -o hot.csv   flags no-website
+  scrape-any --licenses chicago --since 2d --new-only -F csv -o "new-$(date +%F).csv"   daily cron
   scrape-any --licenses list                               every supported city
   scrape-any --config job.json                             same options, from a JSON file
 
@@ -226,6 +227,19 @@ def build_parser() -> argparse.ArgumentParser:
         help="look each business up on Google Maps; adds lead_status: not_on_google | no_website | has_website, plus phone, website, rating",
     )
 
+    g = ap.add_argument_group("daily runs")
+    g.add_argument(
+        "--new-only",
+        action="store_true",
+        help="output only rows that no earlier run of this same job delivered (first run outputs all)",
+    )
+    g.add_argument(
+        "--state",
+        metavar="FILE",
+        help="where --new-only remembers delivered rows (default: ~/.scrape-any/state/<job>.json)",
+    )
+    g.add_argument("--reset-state", action="store_true", help="forget what this job delivered, then run")
+
     g = ap.add_argument_group("limits and politeness")
     g.add_argument("--max-items", type=int, help="hard cap on rows written; the run stops when reached")
     g.add_argument("--dedupe", default="auto", help="dedupe by this field, 'auto' (default), or 'none'")
@@ -347,6 +361,8 @@ def job_from_args(args: argparse.Namespace, ap: argparse.ArgumentParser) -> Job:
         date_field=args.date_field,
         date_format=args.date_format,
         licenses_enrich=args.licenses_enrich,
+        new_only=args.new_only or args.reset_state,
+        state_path=args.state,
     )
     if job.licenses and (args.urls or args.file or args.item or args.select or args.crawl or args.maps):
         ap.error(
@@ -392,6 +408,13 @@ def main(argv: list[str] | None = None) -> int:
     job = job_from_args(args, ap)
     log = logging.getLogger("scrape_any")
 
+    if args.reset_state:
+        from .state import default_path
+
+        p = Path(args.state).expanduser() if args.state else default_path(job)
+        if p.exists():
+            p.unlink()
+            log.info("forgot %s", p)
     runner = Runner(job)
     rows: list[dict] = []
     stream = None
@@ -413,6 +436,8 @@ def main(argv: list[str] | None = None) -> int:
     written = []
     if args.format != "jsonl":
         written = output.write(rows, args.format, args.out)
+    if runner.store is not None:  # only now, after the rows were written, do they count as delivered
+        runner.store.save()
     rep = runner.report
     if args.report:
         Path(args.report).write_text(json.dumps(rep.as_dict(), indent=2) + "\n")
@@ -420,6 +445,8 @@ def main(argv: list[str] | None = None) -> int:
     if len(written) > 1:
         where = f" -> {len(written)} files in {Path(written[0]).parent}/"
     print(f"[scrape-any] done: {rep.summary()}{where}", file=sys.stderr)
+    if runner.store is not None:
+        print(f"[scrape-any] new-only memory: {rep.state_file}", file=sys.stderr)
     if rep.pages_ok == 0:
         return 1
     return 0 if not (rep.pages_failed or rep.blocked) else 3

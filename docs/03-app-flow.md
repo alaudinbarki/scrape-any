@@ -16,6 +16,8 @@ Status: FILLED 2026-11-29 from `cli.py`, `crawler.py` and `fetcher.py`.
 URLs (+ -f file, + --config)
   │
   ├─ --wayback-list / --wayback-urls ──► archive.snapshots / archive.site_urls (CDX) ──► rows
+  ├─ (--new-only: Runner loads ~/.scrape-any/state/<job>.json; Collector drops rows delivered before;
+  │                 cli saves new keys after the output file is written)
   ├─ --licenses ──► per city: Socrata SoQL pages (since..now, type keywords) → normalise → rows
   │                 (+ --licenses-enrich: Maps search "name, street, city" → place → name match ≥ 0.5 → lead_status)
   ├─ --maps ──► per phrase: Maps search (scroll feed) → each place: read state JSON → row

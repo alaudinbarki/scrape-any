@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0 — 2026-11-29
+
+- **`--new-only`** for daily runs: outputs only rows no earlier run of the same job delivered (first run
+  outputs all). Works in every mode; identity = licence city+name+address, Maps place ID, page URL, item
+  fields, contacts site. Memory in `~/.scrape-any/state/<job>.json` (`--state FILE`, `--reset-state`,
+  `SCRAPE_ANY_STATE_DIR`), keys expire after 180 days, written atomically and only after the output was
+  written, so a failed run never marks leads as delivered. Already-delivered licences and Maps places
+  skip the slow Maps/website enrichment. The job identity ignores `--since` and limits, so a daily
+  `--since 3d` overlaps safely.
+- `examples/daily-leads.sh` (one CSV per day, later runs append, empty days leave no file) and
+  `examples/com.scrape-any.daily-leads.plist` (macOS launchd, 06:00 daily); cron line in the README.
+- MCP `business_licenses(new_only=True)`.
+
 ## 0.3.0 — 2026-11-29
 
 - **New-business leads from city licence open data** (`--licenses chicago --since 7d`): 10 verified city

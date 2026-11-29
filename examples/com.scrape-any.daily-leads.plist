@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  macOS: run daily-leads.sh every morning at 06:00.
+  Install (replace the path to the script):
+    sed "s#__SCRIPT__#$PWD/daily-leads.sh#; s#__HOME__#$HOME#g" com.scrape-any.daily-leads.plist \
+      > ~/Library/LaunchAgents/com.scrape-any.daily-leads.plist
+    launchctl load ~/Library/LaunchAgents/com.scrape-any.daily-leads.plist
+  Run now:   launchctl start com.scrape-any.daily-leads
+  Remove:    launchctl unload ~/Library/LaunchAgents/com.scrape-any.daily-leads.plist
+  Linux cron equivalent:   0 6 * * *  CITIES=chicago /path/to/daily-leads.sh >> ~/leads/cron.log 2>&1
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.scrape-any.daily-leads</string>
+  <key>ProgramArguments</key>
+  <array><string>/bin/bash</string><string>__SCRIPT__</string></array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>CITIES</key><string>chicago</string>
+    <key>SINCE</key><string>3d</string>
+    <key>ENRICH</key><string>0</string>
+    <key>PATH</key><string>__HOME__/.local/bin:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <dict><key>Hour</key><integer>6</integer><key>Minute</key><integer>0</integer></dict>
+  <key>StandardOutPath</key><string>__HOME__/leads/daily.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/leads/daily.log</string>
+</dict>
+</plist>

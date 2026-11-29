@@ -18,6 +18,7 @@ from urllib.parse import urljoin, urlparse
 
 from . import archive, discover, extract, licenses, maps
 from .fetcher import Fetcher, FetchOptions, FetchResult
+from .state import SeenStore, default_path
 
 log = logging.getLogger("scrape_any")
 
@@ -71,6 +72,9 @@ class Job:
     date_field: str | None = None  # custom Socrata sources only
     date_format: str = "iso"
     licenses_enrich: bool = False  # look each business up on Google Maps
+    # --new-only: output only rows no earlier run of this job delivered
+    new_only: bool = False
+    state_path: str | None = None  # default: ~/.scrape-any/state/<job>.json
 
     @property
     def archive_mode(self) -> bool:
@@ -114,6 +118,9 @@ class Report:
     rows: int = 0
     duplicates: int = 0
     cap_hit: bool = False
+    already_seen: int = 0
+    first_run: bool | None = None  # set in --new-only mode
+    state_file: str | None = None
     empty_fields: dict[str, int] = field(default_factory=dict)
     failures: list[dict] = field(default_factory=list)
     fetch_stats: dict = field(default_factory=dict)
@@ -137,6 +144,10 @@ class Report:
             parts.append(f"{self.duplicates} duplicate(s) dropped")
         if self.cap_hit:
             parts.append("max-items cap reached")
+        if self.first_run:
+            parts.append("first --new-only run: every row is new and is now remembered")
+        elif self.already_seen:
+            parts.append(f"{self.already_seen} already delivered before (skipped)")
         empty = [f"{k} empty in {v}/{self.rows}" for k, v in self.empty_fields.items() if v]
         if empty:
             parts.append("; ".join(empty))
@@ -146,11 +157,50 @@ class Report:
 class Collector:
     """Hard cap + de-duplication. Never stores more than max_items, never stores a duplicate."""
 
-    def __init__(self, max_items: int | None, dedupe: str | None, report: Report):
+    def __init__(
+        self, max_items: int | None, dedupe: str | None, report: Report, store: SeenStore | None = None
+    ):
         self.max = max_items
         self.dedupe = dedupe
         self.report = report
         self.seen: set = set()
+        self.store = store
+
+    @staticmethod
+    def identity(row: dict):
+        """Stable identity of a row across runs (used by --new-only)."""
+        kind = row.get("_kind")
+        if kind == "page":
+            return ("page", row.get("url"))
+        if kind == "license":
+            return (
+                "license",
+                row.get("source"),
+                (row.get("name") or "").lower(),
+                (row.get("address") or "").lower(),
+            )
+        if kind == "maps":
+            return ("maps", row.get("place_id") or row.get("maps_url"))
+        if kind == "contacts":
+            return ("contacts", row.get("site"))
+        return tuple(
+            sorted((k, str(v)) for k, v in row.items() if not k.startswith("_") and k != "source_url")
+        )
+
+    def delivered_before(self, row: dict) -> bool:
+        """True when --new-only already delivered this row in an earlier run (counts it once)."""
+        if self.store is None:
+            return False
+        key = self._key(row)
+        if key is not None and key in self.seen:  # a repeat within this run: count it as a duplicate
+            self.report.duplicates += 1
+            return True
+        if self.store.contains(self.identity(row)):
+            self.report.already_seen += 1
+            if key is not None:
+                self.seen.add(key)
+            return True
+        return False
 
     @property
     def full(self) -> bool:
@@ -161,32 +211,23 @@ class Collector:
             return None
         if self.dedupe != "auto":
             return row.get(self.dedupe) or None
-        if row.get("_kind") == "page":
-            return ("page", row.get("url"))
-        if row.get("_kind") == "license":
-            return (
-                "license",
-                row.get("source"),
-                (row.get("name") or "").lower(),
-                (row.get("address") or "").lower(),
-            )
-        if row.get("_kind") == "maps":
-            return ("maps", row.get("place_id") or row.get("maps_url"))
-        return tuple(
-            sorted((k, str(v)) for k, v in row.items() if not k.startswith("_") and k != "source_url")
-        )
+        return self.identity(row)
 
-    def add(self, row: dict) -> bool:
+    def add(self, row: dict, checked: bool = False) -> bool:
         if self.full:
             self.report.cap_hit = True
             return False
         key = self._key(row)
+        if key is not None and key in self.seen:  # repeated within this run
+            self.report.duplicates += 1
+            return False
+        if not checked and self.delivered_before(row):  # delivered by an earlier --new-only run
+            return False
         if key is not None:
-            if key in self.seen:
-                self.report.duplicates += 1
-                return False
             self.seen.add(key)
         self.report.rows += 1
+        if self.store is not None:
+            self.store.add(self.identity(row))
         if row.get("_kind") in ("item", "contacts", "maps", "license"):
             for k, v in row.items():
                 if not k.startswith("_") and k != "source_url":
@@ -205,7 +246,12 @@ class Runner:
         job.validate()
         self.job = job
         self.report = Report()
-        self.collector = Collector(job.max_items, job.dedupe, self.report)
+        self.store = None
+        if job.new_only:
+            self.store = SeenStore(job.state_path or default_path(job), job)
+            self.report.first_run = self.store.first_run
+            self.report.state_file = str(self.store.path)
+        self.collector = Collector(job.max_items, job.dedupe, self.report, self.store)
         self.include = re.compile(job.include) if job.include else None
         self.exclude = re.compile(job.exclude) if job.exclude else None
         self._last_fetch = 0.0
@@ -330,14 +376,16 @@ class Runner:
             for row in rows:
                 if self.collector.full:
                     break
+                out = {"_kind": "license", "source_url": src.url, **row}
+                if self.collector.delivered_before(out):  # --new-only: skip before the slow Maps lookup
+                    continue
                 if job.licenses_enrich and row["name"]:
                     if sess is None:
                         log.warning(maps.MAPS_NOTICE)
                         sess = fetcher._browser_session()
                     self._polite_wait(None, "maps")
-                    row.update(self._maps_lookup(sess, row))
-                out = {"_kind": "license", "source_url": src.url, **row}
-                if self.collector.add(out):
+                    out.update(self._maps_lookup(sess, row))
+                if self.collector.add(out, checked=True):
                     yield out
 
     def _maps_lookup(self, sess, row: dict) -> dict:
@@ -428,6 +476,8 @@ class Runner:
                     log.warning("%s: %s", link[:90], err)
                     continue
                 self.report.pages_ok += 1
+                if self.collector.delivered_before({"_kind": "maps", **row}):
+                    continue
                 if job.maps_emails:
                     row["emails"], row["socials"] = [], {}
                     if row.get("website"):
@@ -437,7 +487,7 @@ class Runner:
                             if not row["phone"] and c["phones"]:
                                 row["phone"] = c["phones"][0]
                 out = {"_kind": "maps", "source_url": query, **row}
-                if self.collector.add(out):
+                if self.collector.add(out, checked=True):
                     log.info(
                         "ok %s | %s | %s", row["name"], row.get("phone") or "-", row.get("website") or "-"
                     )
@@ -605,4 +655,6 @@ def run(job: Job) -> tuple[list[dict], Report]:
     """Run a job to completion and return (rows, report)."""
     r = Runner(job)
     rows = list(r.run())
+    if r.store is not None:  # the caller has the rows now, so they count as delivered
+        r.store.save()
     return rows, r.report

@@ -14,6 +14,7 @@ Status: FILLED 2026-11-29. What exists at v0.1.0, how it was verified, and what 
 | API capture, screenshots | live: 3 XHR calls captured on `/scroll`; 2.0 MB full-page PNG of books.toscrape.com |
 | Wayback page / list / URLs | live: example.com 2002, 2005 and 2015 copies; 14 captures 2010–2013 |
 | Docs, CI workflow, Dockerfile, MIT license | commit 9d3ebb3 |
+| v0.4.0 `--new-only` daily runs + daily script + launchd plist | live: Chicago twice → 103 then 0; daily script: 22 rows, rerun 0, two new keys appended (24 rows, one header); tests 49/49 |
 | v0.3.0 business-licence leads + `business_licenses` MCP tool | live: 10 city presets return rows; Chicago food + enrich: 5 not_on_google, 1 has_website; tests 42/42 |
 | v0.2.0 Google Maps mode + `google_maps` MCP tool | live: 8 cafés Islamabad in 40 s; 4 Lahore dentists with emails for 3; tests 36/36 |
 
@@ -26,7 +27,7 @@ Status: FILLED 2026-11-29. What exists at v0.1.0, how it was verified, and what 
 
 ## 3. Next (ordered)
 
-0. Licences: a `--new-only` diff against the previous run (state file), so a daily cron emits only unseen businesses; more cities (Austin, Dallas, Denver use non-Socrata portals).
+0. Licences: more cities (Austin, Dallas, Denver use non-Socrata portals).
 0. Google Maps: grid search for whole-city coverage (one search returns ~120 places max); reviews text.
 1. Push to GitHub; confirm CI is green on 3.12 / 3.13.
 2. Publish to PyPI (`uv build && uv publish`) after CI passes.

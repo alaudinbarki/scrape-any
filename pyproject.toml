@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "scrape-any"
-version = "0.3.0"
+version = "0.4.0"
 description = "Scrape any website, for people and AI agents (CLI + MCP server): auto-escalates from fast HTTP to a stealth browser, extracts structured data, crawls, and exports JSON/CSV/Markdown/llms.txt."
 readme = "README.md"
 license = "MIT"

@@ -182,7 +182,7 @@ Claude Code: `claude mcp add scrape-any -- scrape-any-mcp`
 | `extract_items` | repeated records as JSON rows, with pagination |
 | `crawl_site` | many pages of a site (links or sitemap) with Markdown excerpts |
 | `find_contacts` | emails, phones and socials per site |
-| `business_licenses` | new businesses from a city licence feed, optionally checked on Google Maps |
+| `business_licenses` | new businesses from a city licence feed, optionally checked on Google Maps; `new_only` for daily calls |
 | `google_maps` | businesses for a Maps search, optionally with website emails |
 | `capture_api` | the JSON responses a web app loads |
 | `screenshot` | a full-page image |
@@ -242,6 +242,42 @@ licence itself.
 The licence data is public open data read through the official Socrata API (no key; set nothing). The
 `--licenses-enrich` step uses Google Maps, so the Maps warning below applies to it.
 
+## Daily runs: only what's new (`--new-only`)
+
+Add `--new-only` to any command and it outputs only rows that no earlier run of the same job delivered.
+The first run outputs everything and remembers it; every later run gives just the new ones.
+
+```bash
+scrape-any --licenses chicago --since 3d --new-only -F csv -o "new-$(date +%F).csv"
+scrape-any --maps "dentists in Lahore" --maps-max 100 --new-only -F csv -o new-dentists.csv
+scrape-any https://shop.example.com/c --item .product --field name=h2 --field url="a::attr(href)" --new-only
+```
+
+- **What counts as "the same row"**: a licence is its city + name + address, a Maps place its place ID, a
+  page its URL, an item all of its fields (so a price change shows up as new), a contacts row its site.
+- **Memory**: `~/.scrape-any/state/<job>.json`, one file per job (city, types, mode; *not* `--since` or
+  limits, so a daily `--since 3d` window can overlap safely). `--state FILE` picks the file,
+  `--reset-state` forgets, `SCRAPE_ANY_STATE_DIR` moves the folder. Keys older than 180 days expire.
+- **Safe**: rows are remembered only after the output file was written, so a crash or a full disk never
+  loses a lead. Already-delivered licences and places skip the slow Google Maps / website lookups.
+- The summary says `first --new-only run…` or `N already delivered before (skipped)`; zero new rows is
+  still exit code 0.
+
+**Every morning, automatically** with `examples/daily-leads.sh` (one CSV per day in `~/leads`, later runs
+the same day append, days with nothing new leave no file):
+
+```bash
+CITIES=chicago,nyc TYPES="restaurant,salon" SINCE=3d ENRICH=1 examples/daily-leads.sh
+
+# macOS: install the 06:00 schedule (edit CITIES etc. in the plist first)
+sed "s#__SCRIPT__#$PWD/examples/daily-leads.sh#; s#__HOME__#$HOME#g" examples/com.scrape-any.daily-leads.plist \
+  > ~/Library/LaunchAgents/com.scrape-any.daily-leads.plist
+launchctl load ~/Library/LaunchAgents/com.scrape-any.daily-leads.plist
+
+# Linux cron
+0 6 * * *  CITIES=chicago /path/to/examples/daily-leads.sh >> ~/leads/cron.log 2>&1
+```
+
 ## Google Maps
 
 ```bash
@@ -296,7 +332,7 @@ Archive mode never contacts the live site, so it skips the live site's robots.tx
 
 ```bash
 uv venv && uv pip install -e ".[dev]"
-pytest -q            # 42 tests, offline: they use a local test website in tests/fixtures/site
+pytest -q            # 49 tests, offline: they use a local test website in tests/fixtures/site
 ruff check src tests && ruff format --check src tests
 ```
 

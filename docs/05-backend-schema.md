@@ -32,9 +32,16 @@ and `archive.py`.
 `dedupe="auto"`: page rows by `url`; maps rows by `place_id`; licence rows by source + name + address; other rows by all their fields except `source_url`.
 A named field dedupes by that field; `none` turns dedupe off.
 
-## 4. Run report (`Report.as_dict`, `--report`)
+## 4. `--new-only` state file (`state.py`)
 
-`pages_ok, pages_failed, blocked, robots_skipped, rows, duplicates, cap_hit, empty_fields{field: n},
+`~/.scrape-any/state/<first-input>-<hash>.json`: `{"version": 1, "job": {urls, licenses, license_types,
+maps, item, fields, select, contacts, crawl, sitemap, wayback, wayback_list, wayback_urls}, "updated": ISO
+time, "count": n, "seen": {sha1(identity)[:20]: "YYYY-MM-DD first seen"}}`. Identity per row kind is
+`Collector.identity`. Entries older than 180 days are dropped on save.
+
+## 4b. Run report (`Report.as_dict`, `--report`)
+
+`pages_ok, pages_failed, blocked, robots_skipped, rows, duplicates, cap_hit, already_seen, first_run, state_file, empty_fields{field: n},
 field_fill_rate{field: 0..1}, failures[{url, error, via?}], fetch_stats{http, browser, escalations,
 errors}, seconds`.
 

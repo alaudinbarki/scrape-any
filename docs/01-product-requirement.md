@@ -31,6 +31,7 @@ no paid tier; the cost to a user is their own compute and, for hard targets, the
 | "I need the whole site" | `--crawl`, `--sitemap`, `-F jsonl/llms` |
 | "Find their email and phone" | `--contacts` (home + contact/about pages) |
 | "Find businesses before anyone else does" | `--licenses <city>` new licences from city open data + `--licenses-enrich` `lead_status` (`licenses.py`) |
+| "Every morning, just the new ones" | `--new-only` + `examples/daily-leads.sh` / launchd plist (`state.py`) |
 | "Get me local businesses from Google Maps" | `--maps "<what> in <where>"` + `--maps-emails` (`maps.py`) |
 | "The app loads data with API calls" | `--capture-api` |
 | "I need to see it as a person sees it" | `--screenshot`, browser mode, `--profile` logins |
@@ -49,7 +50,8 @@ no paid tier; the cost to a user is their own compute and, for hard targets, the
 | Licence + Maps | lead_status on Chicago food, 6 rows | `--licenses-enrich` | 5 not_on_google (spot-checked), 1 has_website (2026-11-29) |
 | Google Maps leads | places per search, time | "cafes in Islamabad", `--maps-max 8` | 8/8 rows with phone + rating in 40 s (2026-11-29) |
 | Maps + emails | sites with an email found | "dentists in Lahore", `--maps-emails`, 4 places | 3/4 (2026-11-29) |
-| Correctness | tests passing | `pytest -q` | 42/42 (2026-11-29) |
+| Daily new-only | second run output | Chicago `--since 7d --new-only` twice | run 1: 103 rows; run 2: 0 rows, "103 already delivered" (2026-11-29) |
+| Correctness | tests passing | `pytest -q` | 49/49 (2026-11-29) |
 
 ## 5. In scope / out of scope
 

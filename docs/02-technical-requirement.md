@@ -25,6 +25,7 @@ Status: FILLED 2026-11-29 from `pyproject.toml`, `src/scrape_any/*.py` and the i
 | `fetcher.py` | 268 | HTTP / browser / auto escalation, proxies, API capture, screenshots, profiles |
 | `extract.py` | 261 | selectors (CSS/XPath/regex), page record, items, contacts |
 | `mcp_server.py` | 289 | 9 MCP tools, runs the sync engine in a worker thread |
+| `state.py` | 96 | `--new-only` memory: job signature, hashed row keys with first-seen date, 180-day expiry, atomic save |
 | `licenses.py` | 438 | city licence sources (Socrata), SoQL query builder, column normaliser, name match, unit stripping |
 | `maps.py` | 221 | Google Maps search (scroll feed), place record parse from `APP_INITIALIZATION_STATE`, consent wall |
 | `archive.py` | 186 | Wayback URLs/dates, CDX snapshot and domain listings, archive.today URLs |
@@ -57,6 +58,11 @@ Status: FILLED 2026-11-29 from `pyproject.toml`, `src/scrape_any/*.py` and the i
   instead of a mapping per city, so a custom Socrata dataset usually works without configuration. Filters
   run server-side in SoQL; the upper date bound is "now" because feeds contain future-dated typos
   (Delaware had 2092, LA 2027 on 2026-11-29). Cincinnati was dropped: its recent rows have no business name.
+- **`--new-only` ordering** (`crawler.Collector.add`): max-items cap → duplicate within this run → delivered
+  by an earlier run → accept. `SeenStore.contains` checks only committed keys, so in-run repeats are counted
+  as duplicates, not as "delivered". The store is saved by the caller after output is written
+  (`cli.main`, `crawler.run`), never inside the run loop. Licence and Maps paths call
+  `Collector.delivered_before` before enrichment to skip the browser for known rows.
 - **TLS roots**: `Fetcher.http` passes `verify=certifi.where()`. curl_cffi's bundled CA list lacks
   GlobalSign Root R46 (data.cityofchicago.org failed with curl error 60 on 2026-11-29; OpenSSL verified it).
 - **Scrapling logging** is forced quiet after import (`fetcher.quiet_scrapling`), because Scrapling
