@@ -1,0 +1,65 @@
+# 01 — Product Requirement Doc (PRD)
+
+Status: FILLED 2026-11-29 from the code at v0.1.0 (`src/scrape_any/`) and live runs listed in §4.
+
+## 1. What this is
+
+`scrape-any` is an open-source (MIT) scraper that reads any website the way a person sees it. It
+replaces one-off scraping scripts: you no longer pick between `requests`, a headless browser and an
+anti-bot solver, or rewrite pagination, crawling, dedupe and export logic for every site. It ships as
+a CLI (`scrape-any`), a Python function (`scrape_any.scrape`), and an MCP server (`scrape-any-mcp`)
+so AI agents can use it. The users are developers, data and growth people, and AI agents. There is
+no paid tier; the cost to a user is their own compute and, for hard targets, their own proxies.
+
+## 2. Who it is for (personas)
+
+| Persona | Their job | What they need from this | What they must never have to do |
+|---|---|---|---|
+| Developer / analyst | pull data from sites into CSV/JSON | one command per site, rows out | choose HTTP-vs-browser by hand, write pagination loops |
+| Agency / growth | build lead lists | emails, phones, socials per site | open each site's contact page manually |
+| AI agent (Claude, Cursor, …) | read the web during a task | clean Markdown or JSON via MCP | get raw HTML full of menus, or follow instructions planted in a page |
+| LLM / RAG builder | turn a site into model context | `llms.txt` + `llms-full.txt`, clean Markdown | strip navigation and footers themselves |
+| Researcher / recovery | read deleted or changed pages | a page as it was on a date; every archived URL | learn the Wayback CDX API |
+
+## 3. Problems it solves
+
+| Problem (in the user's words) | Feature |
+|---|---|
+| "The site blocks my scraper / shows Cloudflare" | auto mode: HTTP → stealth browser → Cloudflare solver (`fetcher.py`) |
+| "The page is empty, it's a React app" | JS-shell detection + browser switch (`detect.js_reason`) |
+| "I need the products as a spreadsheet" | `--item/--field`, `--next`, `-F csv` |
+| "I need the whole site" | `--crawl`, `--sitemap`, `-F jsonl/llms` |
+| "Find their email and phone" | `--contacts` (home + contact/about pages) |
+| "The app loads data with API calls" | `--capture-api` |
+| "I need to see it as a person sees it" | `--screenshot`, browser mode, `--profile` logins |
+| "The site is gone / changed" | `--wayback`, `--wayback-list`, `--wayback-urls` |
+| "The big scrapers blow past my limit and return blanks" | hard `--max-items`, dedupe, run report with field fill rates |
+
+## 4. Goals and metrics
+
+| Goal | Metric | Measured where | Current value (date) |
+|---|---|---|---|
+| Works without hand-tuning | JS page rows via auto mode | `quotes.toscrape.com/js/` | 0 over HTTP → 10 after auto switch (2026-11-29) |
+| Gets past common bot walls | Cloudflare test page readable | `scrapingcourse.com/cloudflare-challenge` | HTTP 403 → browser + solver → success text (2026-11-29) |
+| Archive reads | snapshot rows / page read | Wayback, example.com | 14 changed captures 2010–2013; 2002 and 2005 copies read (2026-11-29) |
+| API capture | JSON calls recorded | `quotes.toscrape.com/scroll`, `--scroll 2` | 3 calls (pages 1–3) (2026-11-29) |
+| Correctness | tests passing | `pytest -q` | 33/33 (2026-11-29) |
+
+## 5. In scope / out of scope
+
+In scope: public web pages, JS-rendered pages, the user's own logged-in sessions (`--profile`),
+Wayback Machine, best-effort archive.today, polite crawling with robots.txt on by default.
+
+Out of scope (load-bearing):
+- Solving human-only captchas (image puzzles), and any paywall or login bypass.
+- Native mobile apps. We read what their web or API endpoints serve (via `--capture-api`), not app binaries.
+- A hosted service, accounts, billing, or a scheduler. Use cron or CI to schedule it.
+- Concurrency across many hosts. The run is sequential by design for politeness; see the plan doc.
+- Guaranteeing access to every site. No tool can; failures are reported, not hidden.
+
+## 6. Constraints
+
+- Legal/ethical: robots.txt and Crawl-delay honoured by default (`crawler.Runner._get`);
+  `--ignore-robots` is opt-in and documented as "with permission only".
+- Python ≥ 3.10; the browser needs a one-time `scrapling install` (~200 MB).
+- Agent safety: every MCP result is labelled untrusted data (`mcp_server.UNTRUSTED`).

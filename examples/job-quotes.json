@@ -1,0 +1,9 @@
+{
+  "urls": ["https://quotes.toscrape.com/"],
+  "item": ".quote",
+  "field": ["text=.text", "author=.author", "author_url=a::attr(href)", "tags=.tags|re:Tags:\\s*(.+)"],
+  "next": "li.next a",
+  "max-pages": 3,
+  "format": "csv",
+  "out": "quotes.csv"
+}

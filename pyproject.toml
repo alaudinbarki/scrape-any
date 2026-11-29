@@ -1,0 +1,60 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "scrape-any"
+version = "0.1.0"
+description = "Scrape any website, for people and AI agents (CLI + MCP server): auto-escalates from fast HTTP to a stealth browser, extracts structured data, crawls, and exports JSON/CSV/Markdown/llms.txt."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [{ name = "Alauddin Burki" }]
+keywords = ["scraper", "web-scraping", "crawler", "scrapling", "cloudflare", "markdown", "llms-txt", "cli"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Internet :: WWW/HTTP :: Indexing/Search",
+  "Topic :: Text Processing :: Markup :: HTML",
+]
+dependencies = [
+  "scrapling[fetchers]>=0.3.7",
+  "markdownify>=0.13",
+  "lxml>=5",
+  "cssselect>=1.2",
+]
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.2"]
+dev = ["pytest>=8", "ruff>=0.6", "mcp>=1.2"]
+
+[project.scripts]
+scrape-any = "scrape_any.cli:main"
+scrape-any-mcp = "scrape_any.mcp_server:main"
+
+[project.urls]
+Homepage = "https://github.com/alaudinbarki/scrape-any"
+Issues = "https://github.com/alaudinbarki/scrape-any/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/scrape_any"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["network: needs internet (deselect with -m 'not network')"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E501"]

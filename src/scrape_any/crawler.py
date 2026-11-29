@@ -1,0 +1,432 @@
+"""The run loop: queue -> robots check -> fetch -> extract -> collect, with pagination and crawling.
+
+Reliability rules (learned from the most common complaints about big hosted scrapers):
+  * A hard ``max_items`` cap that is never exceeded, and de-duplication before anything is written.
+  * Every run ends with a report: pages ok/failed and why, rows kept, duplicates dropped, and for
+    each field how often it was empty, so a blank column is visible instead of silent.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import time
+from collections import deque
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from urllib.parse import urljoin, urlparse
+
+from . import archive, discover, extract
+from .fetcher import Fetcher, FetchOptions, FetchResult
+
+log = logging.getLogger("scrape_any")
+
+SKIP_EXT = re.compile(
+    r"\.(jpe?g|png|gif|webp|avif|svg|ico|bmp|pdf|zip|rar|7z|gz|tgz|mp4|m4v|webm|mp3|wav|avi|mov|css|js|mjs|json|"
+    r"woff2?|ttf|eot|xml|rss|atom|exe|dmg|apk|msi|iso|docx?|xlsx?|pptx?|csv)(\?|$)",
+    re.I,
+)
+CONTACT_HINT = re.compile(r"contact|about|team|impressum|imprint|kontakt|support|company|legal|reach", re.I)
+
+
+@dataclass
+class Job:
+    urls: list[str]
+    fetch: FetchOptions = field(default_factory=FetchOptions)
+    # what to extract
+    select: str | None = None
+    item: str | None = None
+    fields: list[tuple[str, str]] = field(default_factory=list)
+    markdown: bool = False
+    contacts: bool = False  # one merged contact row per site (home + contact/about pages)
+    # where to go
+    next_sel: str | None = None
+    crawl: bool = False
+    sitemap: bool = False
+    max_depth: int = 3
+    max_pages: int = 20
+    include: str | None = None
+    exclude: str | None = None
+    # limits and politeness
+    max_items: int | None = None
+    dedupe: str | None = "auto"  # field name, "auto" (url / all fields), or None
+    delay: float = 1.0
+    respect_robots: bool = True
+    # web archives
+    wayback: str | None = None  # read archived copies: latest | earliest | YYYY[MMDD[hhmmss]]
+    archive_today: bool = False  # read archived copies from archive.today instead of the Wayback Machine
+    wayback_list: bool = False  # rows = every snapshot of each URL
+    wayback_urls: bool = False  # rows = every archived URL of each domain
+    date_from: str | None = None
+    date_to: str | None = None
+
+    @property
+    def archive_mode(self) -> bool:
+        return bool(self.wayback or self.archive_today)
+
+    def validate(self) -> None:
+        if not self.urls:
+            raise ValueError("give at least one URL")
+        if self.fields and not self.item:
+            raise ValueError("--field needs --item")
+        if self.item and not self.fields:
+            raise ValueError("--item needs at least one --field NAME=SELECTOR")
+        for name, sel in self.fields:
+            if not name or not sel:
+                raise ValueError(f"bad field {name!r}={sel!r}: use name=selector")
+        for rx in (self.include, self.exclude):
+            if rx:
+                re.compile(rx)
+        self.urls = [u if re.match(r"https?://", u) else "https://" + u for u in self.urls]
+        if self.wayback:
+            archive.normalize_when(self.wayback)  # raises on a bad date
+        if self.archive_mode:
+            self.respect_robots = False  # we read the archive, never the live site
+
+
+@dataclass
+class Report:
+    started: float = field(default_factory=time.time)
+    pages_ok: int = 0
+    pages_failed: int = 0
+    blocked: int = 0
+    robots_skipped: int = 0
+    rows: int = 0
+    duplicates: int = 0
+    cap_hit: bool = False
+    empty_fields: dict[str, int] = field(default_factory=dict)
+    failures: list[dict] = field(default_factory=list)
+    fetch_stats: dict = field(default_factory=dict)
+
+    def as_dict(self) -> dict:
+        d = {k: v for k, v in self.__dict__.items() if k != "started"}
+        d["seconds"] = round(time.time() - self.started, 1)
+        if self.rows:
+            d["field_fill_rate"] = {k: round(1 - v / self.rows, 3) for k, v in self.empty_fields.items()}
+        return d
+
+    def summary(self) -> str:
+        parts = [f"{self.pages_ok} page(s) ok", f"{self.rows} row(s)"]
+        if self.pages_failed:
+            parts.append(f"{self.pages_failed} failed")
+        if self.blocked:
+            parts.append(f"{self.blocked} blocked")
+        if self.robots_skipped:
+            parts.append(f"{self.robots_skipped} skipped by robots.txt")
+        if self.duplicates:
+            parts.append(f"{self.duplicates} duplicate(s) dropped")
+        if self.cap_hit:
+            parts.append("max-items cap reached")
+        empty = [f"{k} empty in {v}/{self.rows}" for k, v in self.empty_fields.items() if v]
+        if empty:
+            parts.append("; ".join(empty))
+        return ", ".join(parts)
+
+
+class Collector:
+    """Hard cap + de-duplication. Never stores more than max_items, never stores a duplicate."""
+
+    def __init__(self, max_items: int | None, dedupe: str | None, report: Report):
+        self.max = max_items
+        self.dedupe = dedupe
+        self.report = report
+        self.seen: set = set()
+
+    @property
+    def full(self) -> bool:
+        return self.max is not None and self.report.rows >= self.max
+
+    def _key(self, row: dict):
+        if not self.dedupe:
+            return None
+        if self.dedupe != "auto":
+            return row.get(self.dedupe) or None
+        if row.get("_kind") == "page":
+            return ("page", row.get("url"))
+        return tuple(
+            sorted((k, str(v)) for k, v in row.items() if not k.startswith("_") and k != "source_url")
+        )
+
+    def add(self, row: dict) -> bool:
+        if self.full:
+            self.report.cap_hit = True
+            return False
+        key = self._key(row)
+        if key is not None:
+            if key in self.seen:
+                self.report.duplicates += 1
+                return False
+            self.seen.add(key)
+        self.report.rows += 1
+        if row.get("_kind") in ("item", "contacts"):
+            for k, v in row.items():
+                if not k.startswith("_") and k != "source_url":
+                    self.report.empty_fields.setdefault(k, 0)
+                    if v in ("", None, [], {}):
+                        self.report.empty_fields[k] += 1
+        return True
+
+
+def _host(u: str) -> str:
+    return urlparse(u).netloc.lower().removeprefix("www.")
+
+
+class Runner:
+    def __init__(self, job: Job):
+        job.validate()
+        self.job = job
+        self.report = Report()
+        self.collector = Collector(job.max_items, job.dedupe, self.report)
+        self.include = re.compile(job.include) if job.include else None
+        self.exclude = re.compile(job.exclude) if job.exclude else None
+        self._last_fetch = 0.0
+
+    # -- helpers
+    def _wanted(self, url: str) -> bool:
+        if self.exclude and self.exclude.search(url):
+            return False
+        return not self.include or bool(self.include.search(url))
+
+    def _polite_wait(self, robots: discover.Robots | None, url: str):
+        delay = self.job.delay
+        if robots:
+            cd = robots.crawl_delay(url)
+            if cd:
+                delay = max(delay, min(cd, 30))
+        wait = self._last_fetch + delay - time.time()
+        if wait > 0:
+            time.sleep(wait)
+        self._last_fetch = time.time()
+
+    def _needs(self, res: FetchResult) -> str | None:
+        """In auto mode, an HTTP page that yields nothing for the user's selector gets a browser retry."""
+        page = res.page
+        if self.job.item and not extract.query(page, self.job.item):
+            return f"--item '{self.job.item}' matched nothing in the HTML"
+        if self.job.select and not extract.all_values(page, self.job.select):
+            return f"--select '{self.job.select}' matched nothing in the HTML"
+        return None
+
+    def _final(self, res: FetchResult, url: str) -> str:
+        # Archived pages keep their original links, so resolve against the original URL.
+        return url if self.job.archive_mode else str(getattr(res.page, "url", "") or url)
+
+    def _fetch_url(self, url: str) -> str:
+        if self.job.archive_today:
+            return archive.archive_today_url(url, self.job.wayback)
+        if self.job.wayback and not archive.is_archive_url(url):
+            return archive.snapshot_url(url, self.job.wayback)
+        return url
+
+    def _archive_fields(self, res: FetchResult) -> dict:
+        if not self.job.archive_mode:
+            return {}
+        snap = str(getattr(res.page, "url", "") or "")
+        return {"snapshot_url": snap.replace("id_/", "/", 1), "snapshot_time": archive.snapshot_time(snap)}
+
+    def _extract(self, res: FetchResult, url: str) -> list[dict]:
+        page, final = res.page, self._final(res, url)
+        base = {"source_url": final, **self._archive_fields(res)}
+        if self.job.item:
+            rows = extract.items(page, self.job.item, self.job.fields, final)
+            return [{"_kind": "item", **base, **r} for r in rows]
+        if self.job.select:
+            return [{"_kind": "item", **base, "match": v} for v in extract.all_values(page, self.job.select)]
+        rec = extract.page_record(page, final, markdown=self.job.markdown)
+        rec["fetched_via"] = res.via
+        rec.update(self._archive_fields(res))
+        if self.job.fetch.capture_api:
+            rec["api"] = res.api
+        if res.screenshot:
+            rec["screenshot"] = res.screenshot
+        return [{"_kind": "page", **rec}]
+
+    # -- contacts mode: one row per site
+    def _contacts_for(self, fetcher: Fetcher, robots, start: str) -> dict | None:
+        res = self._get(fetcher, robots, start)
+        if res is None:
+            return None
+        final = self._final(res, start)
+        merged = extract.contacts(res.page, final)
+        pages = [final]
+        candidates = [
+            u
+            for u in extract.links(res.page, final)
+            if _host(u) == _host(final) and CONTACT_HINT.search(urlparse(u).path) and not SKIP_EXT.search(u)
+        ]
+        for u in candidates[:5]:
+            sub = self._get(fetcher, robots, u)
+            if sub is None:
+                continue
+            c = extract.contacts(sub.page, u)
+            pages.append(u)
+            merged["emails"] = sorted(set(merged["emails"]) | set(c["emails"]))
+            merged["phones"] = sorted(set(merged["phones"]) | set(c["phones"]))[:50]
+            for k, v in c["socials"].items():
+                merged["socials"].setdefault(k, [])
+                merged["socials"][k] += [x for x in v if x not in merged["socials"][k]]
+        title = extract.clean(res.page.css("title::text").get())
+        return {
+            "_kind": "contacts",
+            "source_url": final,
+            "site": _host(final),
+            "title": title,
+            "emails": merged["emails"],
+            "phones": merged["phones"],
+            "socials": merged["socials"],
+            "pages_checked": pages,
+        }
+
+    def _get(self, fetcher: Fetcher, robots, url: str) -> FetchResult | None:
+        if robots and not robots.allowed(url):
+            log.warning("%s: disallowed by robots.txt (skipped; --ignore-robots only with permission)", url)
+            self.report.robots_skipped += 1
+            return None
+        self._polite_wait(robots, url)
+        try:
+            res = fetcher.fetch(self._fetch_url(url), needs=self._needs if fetcher.o.mode == "auto" else None)
+        except Exception as e:
+            self.report.pages_failed += 1
+            self.report.failures.append({"url": url, "error": f"{e.__class__.__name__}: {str(e)[:300]}"})
+            log.warning("%s: FAILED %s: %s", url, e.__class__.__name__, str(e)[:200])
+            return None
+        why = res.block_reason()
+        if why:
+            self.report.blocked += 1
+            self.report.failures.append({"url": url, "error": f"blocked: {why}", "via": res.via})
+            log.warning(
+                "%s: still blocked after %s fetch (%s). Try --cloudflare, --proxy, or --show-browser.",
+                url,
+                res.via,
+                why,
+            )
+            return None
+        if res.status >= 400:
+            self.report.pages_failed += 1
+            self.report.failures.append({"url": url, "error": f"HTTP {res.status}", "via": res.via})
+            log.warning("%s: HTTP %s", url, res.status)
+            return None
+        self.report.pages_ok += 1
+        return res
+
+    # -- main loop
+    def run(self) -> Iterator[dict]:
+        job = self.job
+        with Fetcher(job.fetch) as fetcher:
+            robots = None
+            if job.respect_robots or job.sitemap:
+                robots = discover.Robots(lambda u: fetcher.http(u, retries=0, timeout=10))
+            robots_for_checks = robots if job.respect_robots else None
+
+            if job.wayback_list or job.wayback_urls:
+                get = lambda u: fetcher.http(u, retries=2, timeout=max(job.fetch.timeout, 60))  # noqa: E731
+                for u in job.urls:
+                    self._polite_wait(None, u)
+                    try:
+                        if job.wayback_urls:
+                            found = archive.site_urls(
+                                get,
+                                u,
+                                date_from=job.date_from,
+                                date_to=job.date_to,
+                                limit=job.max_items or 10000,
+                            )
+                        else:
+                            found = archive.snapshots(
+                                get,
+                                u,
+                                date_from=job.date_from,
+                                date_to=job.date_to,
+                                limit=job.max_items or 1000,
+                            )
+                    except Exception as e:
+                        self.report.pages_failed += 1
+                        self.report.failures.append(
+                            {"url": u, "error": f"{e.__class__.__name__}: {str(e)[:300]}"}
+                        )
+                        log.warning("%s: archive lookup failed: %s", u, e)
+                        continue
+                    self.report.pages_ok += 1
+                    log.info("%s: %d archive row(s)", u, len(found))
+                    for row in found:
+                        row = {"_kind": "archive", "source_url": u, **row}
+                        if self.collector.add(row):
+                            yield row
+                self.report.fetch_stats = fetcher.stats
+                return
+
+            if job.contacts:
+                for u in job.urls:
+                    row = self._contacts_for(fetcher, robots_for_checks, u)
+                    if row and self.collector.add(row):
+                        yield row
+                    if self.collector.full:
+                        break
+                self.report.fetch_stats = fetcher.stats
+                return
+
+            queue: deque[tuple[str, int]] = deque((u, 0) for u in job.urls)
+            if job.sitemap:
+                for start in job.urls:
+                    found = discover.sitemap_urls(
+                        lambda u: fetcher.http(u, retries=0, timeout=15), start, robots
+                    )
+                    log.info("%s: %d URL(s) in sitemaps", start, len(found))
+                    queue.extend((u, 1) for u in found if self._wanted(u))
+            seen: set[str] = set()
+            start_hosts = {_host(u) for u in job.urls}
+            if job.crawl or job.sitemap:
+                page_limit = job.max_pages
+            elif job.next_sel:
+                page_limit = job.max_pages * len(job.urls)
+            else:
+                page_limit = len(job.urls)
+
+            while queue and len(seen) < page_limit and not self.collector.full:
+                url, depth = queue.popleft()
+                if url in seen:
+                    continue
+                seen.add(url)
+                res = self._get(fetcher, robots_for_checks, url)
+                if res is None:
+                    continue
+                final = self._final(res, url)
+                rows = self._extract(res, url)
+                kept = 0
+                is_start = depth == 0
+                if is_start or self._wanted(final) or job.item or job.select:
+                    for row in rows:
+                        if self.collector.add(row):
+                            kept += 1
+                            yield row
+                log.info(
+                    "ok %s via=%s status=%s rows=%d%s",
+                    final,
+                    res.via,
+                    res.status,
+                    kept,
+                    f" (switched: {res.escalated_because})" if res.escalated_because else "",
+                )
+
+                if job.next_sel:
+                    nxt = extract.first(
+                        res.page,
+                        job.next_sel
+                        if "::" in job.next_sel or extract._is_xpath(job.next_sel)
+                        else job.next_sel + "::attr(href)",
+                    )
+                    if nxt:
+                        queue.appendleft((urljoin(final, nxt), depth))
+                if job.crawl and depth < job.max_depth:
+                    for link in extract.links(res.page, final):
+                        if _host(link) in start_hosts and link not in seen and not SKIP_EXT.search(link):
+                            if not self.exclude or not self.exclude.search(link):
+                                queue.append((link, depth + 1))
+            self.report.fetch_stats = fetcher.stats
+
+
+def run(job: Job) -> tuple[list[dict], Report]:
+    """Run a job to completion and return (rows, report)."""
+    r = Runner(job)
+    rows = list(r.run())
+    return rows, r.report

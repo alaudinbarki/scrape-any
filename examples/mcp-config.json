@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "scrape-any": {
+      "command": "scrape-any-mcp"
+    }
+  }
+}

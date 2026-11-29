@@ -1,0 +1,37 @@
+# 06 — Implementation Plan
+
+Status: FILLED 2026-11-29. What exists at v0.1.0, how it was verified, and what comes next.
+
+## 1. Done (v0.1.0, 2026-11-29)
+
+| Item | Verified by |
+|---|---|
+| CLI, Python API, MCP server (9 tools) | `pytest -q` 33/33; MCP tools called in-process (`scrape_page`, `extract_items`, `wayback_page`) |
+| Auto HTTP → browser → Cloudflare solver | live: `quotes.toscrape.com/js/` (10 rows), `scrapingcourse.com/cloudflare-challenge` (passed) |
+| Items, regex/XPath selectors, pagination, dedupe, cap | tests `test_items_pagination_and_dedupe`, `test_max_items_cap`; live `examples/job-quotes.json` (30 rows) |
+| Crawl, robots.txt, sitemap index + .gz | tests `test_crawl_*`, `test_sitemap_index_gz` |
+| Contacts | test `test_contacts_merges_contact_page` |
+| API capture, screenshots | live: 3 XHR calls captured on `/scroll`; 2.0 MB full-page PNG of books.toscrape.com |
+| Wayback page / list / URLs | live: example.com 2002, 2005 and 2015 copies; 14 captures 2010–2013 |
+| Docs, CI workflow, Dockerfile, MIT license | this commit |
+
+## 2. Not done or not verified
+
+- CI workflow and Docker image are written but have not run yet (they will on first push and build).
+- archive.today path: not reachable from the author's network on 2026-11-29; untested.
+- `--profile` login reuse and `--real-chrome`: wired to Scrapling options, not exercised live yet.
+- The package name `scrape-any` was free on PyPI on 2026-11-29 (HTTP 404 on `/pypi/scrape-any/json`); not published.
+
+## 3. Next (ordered)
+
+1. Push to GitHub; confirm CI is green on 3.10 / 3.12 / 3.13.
+2. Publish to PyPI (`uv build && uv publish`) after CI passes.
+3. Optional concurrency (`--concurrency N`, per-host limit 1) for multi-host URL lists.
+4. Change watch: compare a page with its last Wayback capture or a previous run (`--diff`).
+5. Browser path in CI: a job that runs `scrapling install` and a marked `network` test set.
+6. Template recipes for common site types (`examples/`), contributed as `--config` files.
+
+## 4. Release checklist
+
+`pytest -q` · `ruff check` · `ruff format --check` · update `CHANGELOG.md` and the version in
+`pyproject.toml` and `__init__.py` · `docker build` · tag `vX.Y.Z`.
