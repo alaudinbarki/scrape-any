@@ -253,6 +253,32 @@ async def google_maps(query: str, max_results: int = 20, with_emails: bool = Fal
 
 
 @mcp.tool()
+async def business_licenses(
+    city: str,
+    since: str = "7d",
+    business_types: list[str] | None = None,
+    find_on_google: bool = False,
+    max_results: int = 200,
+) -> str:
+    """New businesses from a city's official business-licence open data, newest first. city is a preset
+    (chicago, nyc, los-angeles, san-francisco, seattle, new-orleans, norfolk, everett, calgary, edmonton)
+    or a Socrata "domain/dataset-id". since: 7d, 2w, 1m, 24h or YYYY-MM-DD. business_types: keywords like
+    ["restaurant", "salon"]. find_on_google=True looks each one up on Google Maps (slow) and adds
+    lead_status: not_on_google | no_website | has_website, plus phone, website, rating."""
+    job = Job(
+        urls=[],
+        licenses=[city],
+        since=since,
+        license_types=business_types or [],
+        licenses_enrich=find_on_google,
+        max_items=max_results,
+        delay=1.0,
+    )
+    rows, rep = await _go(job)
+    return UNTRUSTED + json.dumps({"licenses": rows, "report": rep}, ensure_ascii=False, indent=1)
+
+
+@mcp.tool()
 async def wayback_page(
     url: str, when: str = "latest", output_format: str = "markdown", max_chars: int = 20000
 ) -> str:

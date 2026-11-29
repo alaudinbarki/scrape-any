@@ -1200,9 +1200,10 @@ wheels = [
 
 [[package]]
 name = "scrape-any"
-version = "0.2.0"
+version = "0.3.0"
 source = { editable = "." }
 dependencies = [
+    { name = "certifi" },
     { name = "cssselect" },
     { name = "lxml" },
     { name = "markdownify" },
@@ -1221,6 +1222,7 @@ mcp = [
 
 [package.metadata]
 requires-dist = [
+    { name = "certifi", specifier = ">=2024.2.2" },
     { name = "cssselect", specifier = ">=1.2" },
     { name = "lxml", specifier = ">=5" },
     { name = "markdownify", specifier = ">=0.13" },

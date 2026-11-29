@@ -29,6 +29,15 @@ from . import detect
 log = logging.getLogger("scrape_any")
 
 
+def _ca_bundle():
+    try:
+        import certifi
+
+        return certifi.where()
+    except ImportError:  # pragma: no cover
+        return True
+
+
 def quiet_scrapling(level: int = logging.ERROR) -> None:
     """Scrapling sets its own logger to INFO when first imported; force our level after that."""
     try:
@@ -132,6 +141,9 @@ class Fetcher:
             "stealthy_headers": True,
             "impersonate": "chrome",
             "follow_redirects": True,
+            # curl_cffi's built-in CA list lacks some current roots (e.g. GlobalSign Root R46, used by
+            # data.cityofchicago.org); certifi's bundle has them. Verification stays on.
+            "verify": _ca_bundle(),
             "retries": self.o.retries if retries is None else retries,
             "timeout": timeout or self.o.timeout,
         }

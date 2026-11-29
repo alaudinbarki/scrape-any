@@ -32,6 +32,9 @@ examples:
   scrape-any oldsite.com --wayback 2018 --crawl -F llms -o pack/   rebuild a deleted site as Markdown
   scrape-any --maps "dentists in Lahore" --maps-max 50 --maps-emails -F csv -o dentists.csv
   scrape-any --maps "cafes in Berlin" "bakeries in Berlin" -F jsonl -o berlin.jsonl
+  scrape-any --licenses chicago --since 7d --license-type restaurant -F csv -o new.csv
+  scrape-any --licenses chicago,nyc --since 3d --licenses-enrich -F csv -o hot.csv   flags no-website
+  scrape-any --licenses list                               every supported city
   scrape-any --config job.json                             same options, from a JSON file
 
 selectors: CSS (h1, .price, a::attr(href), h1::text), XPath (//h1/text()),
@@ -194,6 +197,35 @@ def build_parser() -> argparse.ArgumentParser:
         help="also visit each business website for emails and social profiles",
     )
 
+    g = ap.add_argument_group("business-licence leads (city open data)")
+    g.add_argument(
+        "--licenses",
+        metavar="CITY",
+        action="append",
+        default=[],
+        help="new businesses from a city's licence feed (repeatable, or comma-separated). "
+        "'list' shows the cities. Also any Socrata 'domain/dataset-id' with --date-field",
+    )
+    g.add_argument(
+        "--since", default="7d", help="licences issued since: 7d (default), 2w, 1m, 24h or YYYY-MM-DD"
+    )
+    g.add_argument(
+        "--license-type",
+        action="append",
+        default=[],
+        metavar="KEYWORD",
+        help="only these kinds of business, e.g. restaurant, salon, contractor (repeatable)",
+    )
+    g.add_argument("--date-field", help="custom Socrata source: the column holding the licence date")
+    g.add_argument(
+        "--date-format", choices=["iso", "yyyymmdd"], default="iso", help="custom source date column format"
+    )
+    g.add_argument(
+        "--licenses-enrich",
+        action="store_true",
+        help="look each business up on Google Maps; adds lead_status: not_on_google | no_website | has_website, plus phone, website, rating",
+    )
+
     g = ap.add_argument_group("limits and politeness")
     g.add_argument("--max-items", type=int, help="hard cap on rows written; the run stops when reached")
     g.add_argument("--dedupe", default="auto", help="dedupe by this field, 'auto' (default), or 'none'")
@@ -309,7 +341,19 @@ def job_from_args(args: argparse.Namespace, ap: argparse.ArgumentParser) -> Job:
         maps_max=args.maps_max,
         maps_lang=args.maps_lang,
         maps_emails=args.maps_emails,
+        licenses=[c.strip() for arg in args.licenses for c in arg.split(",") if c.strip()],
+        since=args.since,
+        license_types=args.license_type,
+        date_field=args.date_field,
+        date_format=args.date_format,
+        licenses_enrich=args.licenses_enrich,
     )
+    if job.licenses and (args.urls or args.file or args.item or args.select or args.crawl or args.maps):
+        ap.error(
+            "--licenses reads city open data; it takes no URLs and cannot be combined with --item/--crawl/--maps"
+        )
+    if job.licenses and args.format == "llms":
+        ap.error("-F llms needs whole pages; use -F csv/json/jsonl with --licenses")
     if args.maps and (
         args.item or args.select or args.crawl or args.wayback or args.wayback_list or args.wayback_urls
     ):
@@ -338,6 +382,11 @@ def setup_logging(quiet: bool, verbose: bool) -> None:
 def main(argv: list[str] | None = None) -> int:
     ap = build_parser()
     args = ap.parse_args(argv)
+    if any(c.strip().lower() == "list" for a in args.licenses for c in a.split(",")):
+        from .licenses import presets_table
+
+        print(presets_table())
+        return 0
     _apply_config(args, ap)
     setup_logging(args.quiet, args.verbose)
     job = job_from_args(args, ap)

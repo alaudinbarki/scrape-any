@@ -22,13 +22,14 @@ and `archive.py`.
 | `page` | full page record | `url, status, title, description, canonical, language, h1[], h2[], og_image, emails[], phones[], socials{name: [url]}, links[], images[], tables[[[cell]]], jsonld[], text, word_count, fetched_via` (+ `markdown`, `api[{url, method, status, data}]`, `screenshot`, `snapshot_url`, `snapshot_time`) |
 | `item` | `--item` / `--select` | `source_url`, user fields, or `match` (+ `snapshot_*` in archive mode) |
 | `contacts` | `--contacts` | `source_url, site, title, emails[], phones[], socials{}, pages_checked[]` |
+| `license` | `--licenses` | `source_url` (dataset), `name, legal_name, category, address, city, state, zip, country, phone, start_date, license_id, latitude, longitude, source, dataset_url` (+ `lead_status, maps_name, website, rating, reviews_count, maps_url, maps_match` with `--licenses-enrich`) |
 | `maps` | `--maps` | `source_url` (the search phrase), `name, category, categories[], address, phone, website, rating, reviews_count, price_range, status, description, hours{day: text}, latitude, longitude, plus_code, timezone, place_id, data_id, thumbnail, reviews_url, maps_url` (+ `emails[]`, `socials{}` with `--maps-emails`) |
 | `archive` | `--wayback-list` | `source_url, url, snapshot_time, timestamp, status, mimetype, digest, length, snapshot_url, raw_url` |
 | `archive` | `--wayback-urls` | `source_url, url, first_seen, status, mimetype, length, raw_url` |
 
 ## 3. Dedupe keys (`Collector._key`)
 
-`dedupe="auto"`: page rows by `url`; maps rows by `place_id`; other rows by all their fields except `source_url`.
+`dedupe="auto"`: page rows by `url`; maps rows by `place_id`; licence rows by source + name + address; other rows by all their fields except `source_url`.
 A named field dedupes by that field; `none` turns dedupe off.
 
 ## 4. Run report (`Report.as_dict`, `--report`)
@@ -44,5 +45,6 @@ errors}, seconds`.
 | Wayback CDX | `GET web.archive.org/cdx/search/cdx?url=…&output=json&fl=timestamp,original,statuscode,mimetype,digest,length` (+ `collapse=digest` or `urlkey`, `matchType=domain`, `from`, `to`, `filter`) | `archive.snapshots`, `archive.site_urls` |
 | Wayback raw snapshot | `GET web.archive.org/web/<ts>id_/<url>` (redirects to the closest capture) | `archive.snapshot_url` |
 | archive.today | `GET archive.ph/newest/<url>` or `/oldest/<url>` | `archive.archive_today_url` |
+| Socrata open data | `GET https://<domain>/resource/<id>.json?$where=…&$order=<date> DESC&$limit=1000&$offset=…` | `licenses.fetch` |
 | Google Maps | `GET google.com/maps/search/<query>?hl=<lang>` then each `/maps/place/...` in the browser; data read from `window.APP_INITIALIZATION_STATE[3][*][6 or 5]` | `maps.py` |
 | robots.txt / sitemaps | `GET <site>/robots.txt`, `Sitemap:` lines, `/sitemap.xml`, `/sitemap_index.xml`, `.gz` | `discover.py` |

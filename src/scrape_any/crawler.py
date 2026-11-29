@@ -16,7 +16,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from urllib.parse import urljoin, urlparse
 
-from . import archive, discover, extract, maps
+from . import archive, discover, extract, licenses, maps
 from .fetcher import Fetcher, FetchOptions, FetchResult
 
 log = logging.getLogger("scrape_any")
@@ -64,12 +64,24 @@ class Job:
     maps_max: int = 20  # places per search phrase
     maps_lang: str = "en"
     maps_emails: bool = False  # visit each business website for emails and socials
+    # business-licence leads (city open data)
+    licenses: list[str] = field(default_factory=list)  # preset keys or Socrata "domain/dataset-id"
+    since: str = "7d"
+    license_types: list[str] = field(default_factory=list)  # keywords, e.g. restaurant, salon
+    date_field: str | None = None  # custom Socrata sources only
+    date_format: str = "iso"
+    licenses_enrich: bool = False  # look each business up on Google Maps
 
     @property
     def archive_mode(self) -> bool:
         return bool(self.wayback or self.archive_today)
 
     def validate(self) -> None:
+        if self.licenses:
+            for name in self.licenses:
+                licenses.resolve(name, self.date_field, self.date_format)  # raises on unknown
+            licenses.parse_since(self.since)
+            return
         if not self.urls:
             raise ValueError("give at least one URL")
         if self.fields and not self.item:
@@ -151,6 +163,13 @@ class Collector:
             return row.get(self.dedupe) or None
         if row.get("_kind") == "page":
             return ("page", row.get("url"))
+        if row.get("_kind") == "license":
+            return (
+                "license",
+                row.get("source"),
+                (row.get("name") or "").lower(),
+                (row.get("address") or "").lower(),
+            )
         if row.get("_kind") == "maps":
             return ("maps", row.get("place_id") or row.get("maps_url"))
         return tuple(
@@ -168,7 +187,7 @@ class Collector:
                 return False
             self.seen.add(key)
         self.report.rows += 1
-        if row.get("_kind") in ("item", "contacts", "maps"):
+        if row.get("_kind") in ("item", "contacts", "maps", "license"):
             for k, v in row.items():
                 if not k.startswith("_") and k != "source_url":
                     self.report.empty_fields.setdefault(k, 0)
@@ -287,6 +306,86 @@ class Runner:
             "pages_checked": pages,
         }
 
+    # -- business-licence leads
+    def _licenses(self, fetcher: Fetcher) -> Iterator[dict]:
+        job = self.job
+        since = licenses.parse_since(job.since)
+        get = lambda u: fetcher.http(u, retries=2, timeout=max(job.fetch.timeout, 60))  # noqa: E731
+        sess = None
+        for name in job.licenses:
+            src = licenses.resolve(name, job.date_field, job.date_format)
+            if self.collector.full:
+                break
+            try:
+                rows = licenses.fetch(get, src, since, job.license_types, limit=job.max_items or 5000)
+            except Exception as e:
+                self.report.pages_failed += 1
+                self.report.failures.append(
+                    {"url": src.url, "error": f"{e.__class__.__name__}: {str(e)[:300]}"}
+                )
+                log.warning("%s: licence feed failed: %s", src.key, e)
+                continue
+            self.report.pages_ok += 1
+            log.info("%s: %d new licence(s) since %s", src.key, len(rows), since.date())
+            for row in rows:
+                if self.collector.full:
+                    break
+                if job.licenses_enrich and row["name"]:
+                    if sess is None:
+                        log.warning(maps.MAPS_NOTICE)
+                        sess = fetcher._browser_session()
+                    self._polite_wait(None, "maps")
+                    row.update(self._maps_lookup(sess, row))
+                out = {"_kind": "license", "source_url": src.url, **row}
+                if self.collector.add(out):
+                    yield out
+
+    def _maps_lookup(self, sess, row: dict) -> dict:
+        """Find the licence on Google Maps. Only accept it when the names clearly match.
+
+        lead_status: not_on_google (no matching listing: hottest), no_website (listed, no site: hot),
+        has_website, or lookup_failed (Maps errored; try again later).
+        """
+        empty = {
+            "lead_status": "not_on_google",
+            "maps_name": "",
+            "website": "",
+            "rating": None,
+            "reviews_count": None,
+            "maps_url": "",
+            "maps_match": 0.0,
+        }
+        street = licenses.street_only(row["address"])
+        q = ", ".join(x for x in (row["name"], street, row["city"], row["state"]) if x)
+        timeout = self.job.fetch.timeout * 1000 * 2
+        try:
+            links = maps.search(sess, q, 1, self.job.maps_lang, timeout)
+            place = maps.place(sess, links[0], timeout) if links else None
+        except Exception as e:
+            log.info("%s: Maps lookup failed (%s)", row["name"], e.__class__.__name__)
+            return {**empty, "lead_status": "lookup_failed"}
+        if not place:
+            return empty
+        score = max(
+            licenses.name_match(row["name"], place["name"]),
+            licenses.name_match(row.get("legal_name", ""), place["name"]),
+        )
+        if score < 0.5:  # Maps showed a different business (often the previous tenant)
+            return {**empty, "maps_match": score}
+        out = {
+            "lead_status": "has_website" if place["website"] else "no_website",
+            "maps_name": place["name"],
+            "website": place["website"],
+            "rating": place["rating"],
+            "reviews_count": place["reviews_count"],
+            "maps_url": place["maps_url"],
+            "maps_match": score,
+        }
+        if not row.get("phone") and place.get("phone"):
+            out["phone"] = place["phone"]
+        log.info("maps: %s -> %s (%s)", row["name"], place["name"], out["lead_status"])
+        return out
+
     # -- Google Maps mode
     def _maps(self, fetcher: Fetcher, robots) -> Iterator[dict]:
         job = self.job
@@ -384,6 +483,11 @@ class Runner:
             if job.respect_robots or job.sitemap:
                 robots = discover.Robots(lambda u: fetcher.http(u, retries=0, timeout=10))
             robots_for_checks = robots if job.respect_robots else None
+
+            if job.licenses:
+                yield from self._licenses(fetcher)
+                self.report.fetch_stats = fetcher.stats
+                return
 
             if job.maps:
                 yield from self._maps(fetcher, robots_for_checks)

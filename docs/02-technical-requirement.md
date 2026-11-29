@@ -25,6 +25,7 @@ Status: FILLED 2026-11-29 from `pyproject.toml`, `src/scrape_any/*.py` and the i
 | `fetcher.py` | 268 | HTTP / browser / auto escalation, proxies, API capture, screenshots, profiles |
 | `extract.py` | 261 | selectors (CSS/XPath/regex), page record, items, contacts |
 | `mcp_server.py` | 289 | 9 MCP tools, runs the sync engine in a worker thread |
+| `licenses.py` | 438 | city licence sources (Socrata), SoQL query builder, column normaliser, name match, unit stripping |
 | `maps.py` | 221 | Google Maps search (scroll feed), place record parse from `APP_INITIALIZATION_STATE`, consent wall |
 | `archive.py` | 186 | Wayback URLs/dates, CDX snapshot and domain listings, archive.today URLs |
 | `output.py` | 152 | json / jsonl / csv / md / text / llms writers |
@@ -52,6 +53,12 @@ Status: FILLED 2026-11-29 from `pyproject.toml`, `src/scrape_any/*.py` and the i
   `window.APP_INITIALIZATION_STATE` after scripts run. Patchright evaluates in an isolated world by
   default, which cannot see page globals, so `maps.place` calls `page.evaluate(..., isolated_context=False)`.
   Array positions ported from gosom/google-maps-scraper `gmaps/entry.go` (MIT).
+- **Licence feeds**: one normaliser with ordered column-name candidates (`licenses.NAME`, `ADDRESS`…)
+  instead of a mapping per city, so a custom Socrata dataset usually works without configuration. Filters
+  run server-side in SoQL; the upper date bound is "now" because feeds contain future-dated typos
+  (Delaware had 2092, LA 2027 on 2026-11-29). Cincinnati was dropped: its recent rows have no business name.
+- **TLS roots**: `Fetcher.http` passes `verify=certifi.where()`. curl_cffi's bundled CA list lacks
+  GlobalSign Root R46 (data.cityofchicago.org failed with curl error 60 on 2026-11-29; OpenSSL verified it).
 - **Scrapling logging** is forced quiet after import (`fetcher.quiet_scrapling`), because Scrapling
   sets its logger to INFO on first import.
 - **MCP**: the sync Playwright API can't run inside the server's event loop, so tools use

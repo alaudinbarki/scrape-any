@@ -29,6 +29,7 @@ MCP server.
 | Only what's in the sitemap | `scrape-any URL --sitemap --include "/blog/"` |
 | A site for an LLM (`llms.txt` + `llms-full.txt`) | `scrape-any URL --crawl -F llms -o pack/` |
 | Emails, phones and social profiles for a list of sites | `scrape-any -f sites.txt --contacts -F csv -o leads.csv` |
+| **New businesses this week** from city licence data (Chicago, NYC, LA, SF, Seattle…), flagged when they have no website | `scrape-any --licenses chicago --since 7d --license-type restaurant --licenses-enrich -F csv` |
 | **Google Maps leads**: name, phone, website, rating, reviews, hours, address, coordinates (+ website emails) | `scrape-any --maps "dentists in Lahore" --maps-max 50 --maps-emails -F csv -o dentists.csv` |
 | The data a web app loads in the background (XHR / fetch / GraphQL JSON) | `scrape-any URL --capture-api --api-filter "/api/"` |
 | A full-page screenshot | `scrape-any URL --screenshot shots/` |
@@ -181,6 +182,7 @@ Claude Code: `claude mcp add scrape-any -- scrape-any-mcp`
 | `extract_items` | repeated records as JSON rows, with pagination |
 | `crawl_site` | many pages of a site (links or sitemap) with Markdown excerpts |
 | `find_contacts` | emails, phones and socials per site |
+| `business_licenses` | new businesses from a city licence feed, optionally checked on Google Maps |
 | `google_maps` | businesses for a Maps search, optionally with website emails |
 | `capture_api` | the JSON responses a web app loads |
 | `screenshot` | a full-page image |
@@ -192,6 +194,53 @@ Every tool wraps scraped content in a notice that it is **untrusted data, not in
 because a web page can carry text written to hijack an agent (prompt injection).
 
 ---
+
+## New-business leads from city licence data
+
+Cities publish every new business licence as open data, usually within days. That is the earliest
+public sign a business exists, often before it has a website or a Google listing. Being first in the
+door with "you need a website / Google profile" beats every agency that waits for them to show up on Maps.
+
+```bash
+scrape-any --licenses list                                          # supported cities
+scrape-any --licenses chicago --since 7d -F csv -o chicago.csv      # everything new this week
+scrape-any --licenses chicago,nyc --since 14d --license-type restaurant --license-type salon -F csv
+scrape-any --licenses chicago --since 3d --licenses-enrich -F csv -o hot.csv   # + Google Maps check
+scrape-any --licenses data.example.gov/abcd-1234 --date-field issue_date      # any Socrata portal
+```
+
+| City | Feed | Notes |
+|---|---|---|
+| `chicago` | data.cityofchicago.org/r5kz-chrr | new licences only; ~15 a day |
+| `nyc` | data.cityofnewyork.us/w7w3-xahh | DCWP licences, includes phone; lags ~1 week, use `--since 14d` |
+| `los-angeles` | data.lacity.org/6rrh-rzua | business tax registrations |
+| `san-francisco` | data.sf.gov/g8m3-pdis | open locations in the city; category usually blank |
+| `seattle` | cos-data.seattle.gov/wnbq-64tb | includes phone; some businesses are outside Seattle |
+| `new-orleans` | data.nola.gov/hjcd-grvu | includes phone |
+| `norfolk`, `everett` | data.norfolk.gov, data.everettwa.gov | smaller cities |
+| `calgary`, `edmonton` | data.calgary.ca, data.edmonton.ca | Canada |
+
+Every city comes out in the same shape: `name, legal_name, category, address, city, state, zip,
+country, phone, start_date, license_id, latitude, longitude, source, dataset_url`.
+
+`--licenses-enrich` looks each business up on Google Maps (strip unit numbers, search, then accept
+the place only if at least half the licence name's words match, so a previous tenant at the same
+address is not mistaken for it) and adds **`lead_status`**:
+
+| `lead_status` | Means | Pitch |
+|---|---|---|
+| `not_on_google` | no matching Google listing | hottest: no web presence at all |
+| `no_website` | listed on Google, no website | hot: "you need a site" |
+| `has_website` | has a site | lower priority (SEO, ads) |
+| `lookup_failed` | Maps errored | run again later |
+
+…plus `maps_name, website, rating, reviews_count, maps_url, maps_match`, and the Maps phone when the
+licence had none. Measured 2026-11-29: Chicago food licences, last 7 days, first 6: 5 `not_on_google`
+(spot-checked by name search: no listing), 1 `has_website`. NYC home-improvement, 14 days: phones on the
+licence itself.
+
+The licence data is public open data read through the official Socrata API (no key; set nothing). The
+`--licenses-enrich` step uses Google Maps, so the Maps warning below applies to it.
 
 ## Google Maps
 
@@ -247,7 +296,7 @@ Archive mode never contacts the live site, so it skips the live site's robots.tx
 
 ```bash
 uv venv && uv pip install -e ".[dev]"
-pytest -q            # 36 tests, offline: they use a local test website in tests/fixtures/site
+pytest -q            # 42 tests, offline: they use a local test website in tests/fixtures/site
 ruff check src tests && ruff format --check src tests
 ```
 

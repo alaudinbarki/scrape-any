@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.0 — 2026-11-29
+
+- **New-business leads from city licence open data** (`--licenses chicago --since 7d`): 10 verified city
+  feeds (Chicago, NYC, Los Angeles, San Francisco, Seattle, New Orleans, Norfolk, Everett, Calgary,
+  Edmonton) plus any Socrata `domain/dataset-id`; one normalised row shape; `--license-type` keyword
+  filters pushed to the API; future-dated typos filtered out; paging; `--licenses list`.
+- `--licenses-enrich`: Google Maps lookup per business with a name-match guard and `lead_status`
+  (`not_on_google`, `no_website`, `has_website`, `lookup_failed`).
+- MCP tool `business_licenses` (11 tools). `scrape(None, licenses=[...])` in Python.
+- HTTP uses certifi's CA bundle: curl_cffi's built-in list lacks GlobalSign Root R46 and failed TLS on
+  data.cityofchicago.org (verification stays on).
+
 ## 0.2.0 — 2026-11-29
 
 - **Google Maps mode** (`--maps "dentists in Lahore"`): one row per business with name, categories,

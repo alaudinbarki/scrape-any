@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 from .crawler import Job, Report, Runner, run  # noqa: E402
 from .fetcher import FetchOptions  # noqa: E402
@@ -25,6 +25,10 @@ def scrape(urls, *, fields: dict[str, str] | None = None, mode: str = "auto", re
     """
     if isinstance(urls, str):
         urls = [urls]
+    urls = urls or []
+    from .fetcher import quiet_scrapling
+
+    quiet_scrapling()
     fetch_keys = set(FetchOptions.__dataclass_fields__)
     fetch_kw = {k: job_kw.pop(k) for k in list(job_kw) if k in fetch_keys}
     job = Job(
