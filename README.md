@@ -29,6 +29,7 @@ MCP server.
 | Only what's in the sitemap | `scrape-any URL --sitemap --include "/blog/"` |
 | A site for an LLM (`llms.txt` + `llms-full.txt`) | `scrape-any URL --crawl -F llms -o pack/` |
 | Emails, phones and social profiles for a list of sites | `scrape-any -f sites.txt --contacts -F csv -o leads.csv` |
+| **Google Maps leads**: name, phone, website, rating, reviews, hours, address, coordinates (+ website emails) | `scrape-any --maps "dentists in Lahore" --maps-max 50 --maps-emails -F csv -o dentists.csv` |
 | The data a web app loads in the background (XHR / fetch / GraphQL JSON) | `scrape-any URL --capture-api --api-filter "/api/"` |
 | A full-page screenshot | `scrape-any URL --screenshot shots/` |
 | Pages behind your login | `scrape-any URL --profile ~/.scrape-any/site --show-browser` (log in once, reused after) |
@@ -74,7 +75,7 @@ git clone https://github.com/alaudinbarki/scrape-any && cd scrape-any
 uv venv && uv pip install -e ".[dev]" && scrapling install
 ```
 
-Python 3.10+. Docker: `docker build -t scrape-any . && docker run --rm scrape-any example.com`.
+Python 3.12+. Docker: `docker build -t scrape-any . && docker run --rm scrape-any example.com`.
 
 ---
 
@@ -180,6 +181,7 @@ Claude Code: `claude mcp add scrape-any -- scrape-any-mcp`
 | `extract_items` | repeated records as JSON rows, with pagination |
 | `crawl_site` | many pages of a site (links or sitemap) with Markdown excerpts |
 | `find_contacts` | emails, phones and socials per site |
+| `google_maps` | businesses for a Maps search, optionally with website emails |
 | `capture_api` | the JSON responses a web app loads |
 | `screenshot` | a full-page image |
 | `wayback_page` | a page as archived on a date |
@@ -190,6 +192,32 @@ Every tool wraps scraped content in a notice that it is **untrusted data, not in
 because a web page can carry text written to hijack an agent (prompt injection).
 
 ---
+
+## Google Maps
+
+```bash
+scrape-any --maps "dentists in Lahore" --maps-max 50 --maps-emails -F csv -o dentists.csv
+scrape-any --maps "cafes in Berlin" "bakeries in Berlin" -F jsonl -o berlin.jsonl
+scrape-any --maps "https://www.google.com/maps/place/..."          # one known place
+```
+
+One row per business: `name, category, categories, address, phone, website, rating, reviews_count,
+price_range, status, description, hours, latitude, longitude, plus_code, timezone, place_id, data_id,
+thumbnail, reviews_url, maps_url`, plus `emails` and `socials` with `--maps-emails` (read from each
+business's own website, checking up to 3 contact/about pages). Places are deduped by Google's place ID.
+
+It opens the search in the stealth browser, scrolls the results list, then reads each place's own data
+record (`APP_INITIALIZATION_STATE`) instead of page CSS, which changes often. The record's field
+positions are ported from [gosom/google-maps-scraper](https://github.com/gosom/google-maps-scraper) (MIT).
+
+Measured 2026-11-29: "cafes in Islamabad", 8 places in 40 s, every row with a phone and rating.
+"dentists in Lahore" with `--maps-emails`: emails found for 3 of 4 clinics.
+
+> **Read this first.** Google's robots.txt disallows `/maps/` and Google's Terms of Service forbid
+> automated access. Maps mode ignores robots.txt for google.com and prints a notice on every run.
+> Use it at your own risk, keep volumes low, and expect CAPTCHAs or blocks at scale (a residential
+> `--proxy` lowers that risk but does not remove it). Business contact data can still be personal data
+> under GDPR and similar laws.
 
 ## Web archives
 
@@ -219,7 +247,7 @@ Archive mode never contacts the live site, so it skips the live site's robots.tx
 
 ```bash
 uv venv && uv pip install -e ".[dev]"
-pytest -q            # 33 tests, offline: they use a local test website in tests/fixtures/site
+pytest -q            # 36 tests, offline: they use a local test website in tests/fixtures/site
 ruff check src tests && ruff format --check src tests
 ```
 

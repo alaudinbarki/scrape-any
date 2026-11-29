@@ -4,22 +4,20 @@ build-backend = "hatchling.build"
 
 [project]
 name = "scrape-any"
-version = "0.1.0"
+version = "0.2.0"
 description = "Scrape any website, for people and AI agents (CLI + MCP server): auto-escalates from fast HTTP to a stealth browser, extracts structured data, crawls, and exports JSON/CSV/Markdown/llms.txt."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 authors = [{ name = "Alauddin Burki" }]
-keywords = ["scraper", "web-scraping", "crawler", "scrapling", "cloudflare", "markdown", "llms-txt", "cli"]
+keywords = ["google-maps", "lead-generation", "scraper", "web-scraping", "crawler", "scrapling", "cloudflare", "markdown", "llms-txt", "cli"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Environment :: Console",
   "Intended Audience :: Developers",
   "Operating System :: OS Independent",
   "Programming Language :: Python :: 3",
-  "Programming Language :: Python :: 3.10",
-  "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
   "Topic :: Internet :: WWW/HTTP :: Indexing/Search",
@@ -53,7 +51,7 @@ markers = ["network: needs internet (deselect with -m 'not network')"]
 
 [tool.ruff]
 line-length = 110
-target-version = "py310"
+target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP"]

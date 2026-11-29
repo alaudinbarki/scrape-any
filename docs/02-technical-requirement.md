@@ -6,7 +6,7 @@ Status: FILLED 2026-11-29 from `pyproject.toml`, `src/scrape_any/*.py` and the i
 
 | Part | Choice | Version |
 |---|---|---|
-| Language | Python | ≥ 3.10 (dev venv: 3.13) |
+| Language | Python | ≥ 3.12 (dev venv: 3.13); 3.10 dropped in 0.2.0: EOL, and fixed soupsieve needs ≥ 3.11.5 |
 | Fetch engine | Scrapling (`Fetcher`, `StealthySession`) | 0.5.1 |
 | HTTP impersonation | curl_cffi (via Scrapling) | 0.17.0 |
 | Browser | Patchright Chromium (via Scrapling) | 1.64.4 (chromium-1248) |
@@ -25,6 +25,7 @@ Status: FILLED 2026-11-29 from `pyproject.toml`, `src/scrape_any/*.py` and the i
 | `fetcher.py` | 268 | HTTP / browser / auto escalation, proxies, API capture, screenshots, profiles |
 | `extract.py` | 261 | selectors (CSS/XPath/regex), page record, items, contacts |
 | `mcp_server.py` | 289 | 9 MCP tools, runs the sync engine in a worker thread |
+| `maps.py` | 221 | Google Maps search (scroll feed), place record parse from `APP_INITIALIZATION_STATE`, consent wall |
 | `archive.py` | 186 | Wayback URLs/dates, CDX snapshot and domain listings, archive.today URLs |
 | `output.py` | 152 | json / jsonl / csv / md / text / llms writers |
 | `content.py` | 119 | main-content selection (prose score) and Markdown |
@@ -46,6 +47,11 @@ Status: FILLED 2026-11-29 from `pyproject.toml`, `src/scrape_any/*.py` and the i
 - **Archive reads use Wayback `id_` mode**, so links stay original. The runner reports the original
   URL (`Runner._final`) and maps every fetch through `Runner._fetch_url`, which makes crawling an
   archived site work unchanged. Robots checks are off in archive mode (the live site is never contacted).
+- **Google Maps data comes from the page's JavaScript state, not HTML.** Measured 2026-11-29: the served
+  HTML (HTTP and browser) holds only a 2 KB stub; the full place record (~78 KB) exists only in
+  `window.APP_INITIALIZATION_STATE` after scripts run. Patchright evaluates in an isolated world by
+  default, which cannot see page globals, so `maps.place` calls `page.evaluate(..., isolated_context=False)`.
+  Array positions ported from gosom/google-maps-scraper `gmaps/entry.go` (MIT).
 - **Scrapling logging** is forced quiet after import (`fetcher.quiet_scrapling`), because Scrapling
   sets its logger to INFO on first import.
 - **MCP**: the sync Playwright API can't run inside the server's event loop, so tools use

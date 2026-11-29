@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 from .crawler import Job, Report, Runner, run  # noqa: E402
 from .fetcher import FetchOptions  # noqa: E402

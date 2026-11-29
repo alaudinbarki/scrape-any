@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0 — 2026-11-29
+
+- **Google Maps mode** (`--maps "dentists in Lahore"`): one row per business with name, categories,
+  address, phone, website, rating, review count, hours, coordinates, plus code and place ID; `--maps-emails`
+  reads each business website for emails and social profiles; places deduped by place ID. Field positions
+  ported from gosom/google-maps-scraper (MIT).
+- MCP tool `google_maps` (10 tools in total).
+- Scrapling's own log lines are silenced unless `-v`; failures stay in the run report.
+- Requires Python 3.12+ (3.10 is end-of-life; the fixed soupsieve release needs 3.11.5+). Lock upgraded off soupsieve 2.10 (GHSA-6655-6qjp-jx7x, GHSA-mmhr-3c5m-f64f).
+
 ## 0.1.0 — 2026-11-29
 
 First release.

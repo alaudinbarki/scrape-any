@@ -30,6 +30,7 @@ no paid tier; the cost to a user is their own compute and, for hard targets, the
 | "I need the products as a spreadsheet" | `--item/--field`, `--next`, `-F csv` |
 | "I need the whole site" | `--crawl`, `--sitemap`, `-F jsonl/llms` |
 | "Find their email and phone" | `--contacts` (home + contact/about pages) |
+| "Get me local businesses from Google Maps" | `--maps "<what> in <where>"` + `--maps-emails` (`maps.py`) |
 | "The app loads data with API calls" | `--capture-api` |
 | "I need to see it as a person sees it" | `--screenshot`, browser mode, `--profile` logins |
 | "The site is gone / changed" | `--wayback`, `--wayback-list`, `--wayback-urls` |
@@ -43,7 +44,9 @@ no paid tier; the cost to a user is their own compute and, for hard targets, the
 | Gets past common bot walls | Cloudflare test page readable | `scrapingcourse.com/cloudflare-challenge` | HTTP 403 → browser + solver → success text (2026-11-29) |
 | Archive reads | snapshot rows / page read | Wayback, example.com | 14 changed captures 2010–2013; 2002 and 2005 copies read (2026-11-29) |
 | API capture | JSON calls recorded | `quotes.toscrape.com/scroll`, `--scroll 2` | 3 calls (pages 1–3) (2026-11-29) |
-| Correctness | tests passing | `pytest -q` | 33/33 (2026-11-29) |
+| Google Maps leads | places per search, time | "cafes in Islamabad", `--maps-max 8` | 8/8 rows with phone + rating in 40 s (2026-11-29) |
+| Maps + emails | sites with an email found | "dentists in Lahore", `--maps-emails`, 4 places | 3/4 (2026-11-29) |
+| Correctness | tests passing | `pytest -q` | 36/36 (2026-11-29) |
 
 ## 5. In scope / out of scope
 
@@ -55,11 +58,15 @@ Out of scope (load-bearing):
 - Native mobile apps. We read what their web or API endpoints serve (via `--capture-api`), not app binaries.
 - A hosted service, accounts, billing, or a scheduler. Use cron or CI to schedule it.
 - Concurrency across many hosts. The run is sequential by design for politeness; see the plan doc.
+- Google Maps reviews text (only rating, count and the reviews link are returned).
 - Guaranteeing access to every site. No tool can; failures are reported, not hidden.
 
 ## 6. Constraints
 
+- Google Maps: Google's robots.txt disallows `/maps/` and its Terms forbid automated access. Maps mode
+  ignores robots.txt for google.com only, prints `maps.MAPS_NOTICE` on every run, and the README warns.
+
 - Legal/ethical: robots.txt and Crawl-delay honoured by default (`crawler.Runner._get`);
   `--ignore-robots` is opt-in and documented as "with permission only".
-- Python ≥ 3.10; the browser needs a one-time `scrapling install` (~200 MB).
+- Python ≥ 3.12; the browser needs a one-time `scrapling install` (~200 MB).
 - Agent safety: every MCP result is labelled untrusted data (`mcp_server.UNTRUSTED`).

@@ -30,6 +30,8 @@ examples:
   scrape-any example.com --wayback-list --from 2010 -F csv every saved version of a page
   scrape-any oldsite.com --wayback-urls -F csv -o urls.csv every archived URL of a dead site
   scrape-any oldsite.com --wayback 2018 --crawl -F llms -o pack/   rebuild a deleted site as Markdown
+  scrape-any --maps "dentists in Lahore" --maps-max 50 --maps-emails -F csv -o dentists.csv
+  scrape-any --maps "cafes in Berlin" "bakeries in Berlin" -F jsonl -o berlin.jsonl
   scrape-any --config job.json                             same options, from a JSON file
 
 selectors: CSS (h1, .price, a::attr(href), h1::text), XPath (//h1/text()),
@@ -178,6 +180,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     g.add_argument("--to", dest="date_to", metavar="DATE", help="archive lists: up to this date (YYYY[MMDD])")
 
+    g = ap.add_argument_group("Google Maps")
+    g.add_argument(
+        "--maps",
+        action="store_true",
+        help='treat the inputs as Maps searches ("dentists in Lahore") or Maps URLs; one row per business',
+    )
+    g.add_argument("--maps-max", type=int, default=20, help="places per search (default 20)")
+    g.add_argument("--maps-lang", default="en", help="Maps language code (default en)")
+    g.add_argument(
+        "--maps-emails",
+        action="store_true",
+        help="also visit each business website for emails and social profiles",
+    )
+
     g = ap.add_argument_group("limits and politeness")
     g.add_argument("--max-items", type=int, help="hard cap on rows written; the run stops when reached")
     g.add_argument("--dedupe", default="auto", help="dedupe by this field, 'auto' (default), or 'none'")
@@ -289,7 +305,17 @@ def job_from_args(args: argparse.Namespace, ap: argparse.ArgumentParser) -> Job:
         wayback_urls=args.wayback_urls,
         date_from=args.date_from,
         date_to=args.date_to,
+        maps=args.maps,
+        maps_max=args.maps_max,
+        maps_lang=args.maps_lang,
+        maps_emails=args.maps_emails,
     )
+    if args.maps and (
+        args.item or args.select or args.crawl or args.wayback or args.wayback_list or args.wayback_urls
+    ):
+        ap.error("--maps returns business rows; it cannot be combined with --item/--select/--crawl/--wayback")
+    if args.maps and args.format == "llms":
+        ap.error("-F llms needs whole pages; use -F csv/json/jsonl with --maps")
     if (args.wayback_list or args.wayback_urls) and (args.item or args.select or args.contacts or args.crawl):
         ap.error("--wayback-list/--wayback-urls return archive listings; use --wayback WHEN to extract pages")
     if args.format == "llms" and (job.item or job.select or job.contacts):
@@ -304,7 +330,7 @@ def job_from_args(args: argparse.Namespace, ap: argparse.ArgumentParser) -> Job:
 def setup_logging(quiet: bool, verbose: bool) -> None:
     level = logging.DEBUG if verbose else logging.WARNING if quiet else logging.INFO
     logging.basicConfig(level=level, format="[scrape-any] %(message)s", stream=sys.stderr)
-    quiet_scrapling(logging.DEBUG if verbose else logging.ERROR)
+    quiet_scrapling(logging.DEBUG if verbose else logging.CRITICAL)  # failures go to our own report
     for noisy in ("asyncio", "urllib3", "httpx"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 

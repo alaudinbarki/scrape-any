@@ -16,6 +16,8 @@ Status: FILLED 2026-11-29 from `cli.py`, `crawler.py` and `fetcher.py`.
 URLs (+ -f file, + --config)
   │
   ├─ --wayback-list / --wayback-urls ──► archive.snapshots / archive.site_urls (CDX) ──► rows
+  ├─ --maps ──► per phrase: Maps search (scroll feed) → each place: read state JSON → row
+  │              (+ --maps-emails: contacts crawl of the business website, max 3 subpages)
   ├─ --contacts ──► per site: home + up to 5 contact/about/team pages ──► one merged row
   └─ normal ──► queue (start URLs, + sitemap URLs if --sitemap)
                   │  for each URL until max_pages / max_items:

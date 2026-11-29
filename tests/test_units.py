@@ -227,3 +227,73 @@ def test_llms_pack(tmp_path):
     t = a.read_text()
     assert t.startswith("# A\n\n> Site A") and "## Docs" in t and "[X](https://a.test/docs/x)" in t
     assert "Source: https://a.test/docs/x" in b.read_text()
+
+
+# -- Google Maps place parsing (synthetic record with the live layout's array positions)
+def _place_array():
+    from scrape_any import maps  # noqa: F401
+
+    d = [None] * 210
+    d[4] = [
+        None,
+        None,
+        "$$",
+        [["https://search.google.com/local/reviews?placeid=P1"]],
+        None,
+        None,
+        None,
+        4.7,
+        123,
+    ]
+    d[7] = ["/url?q=https://acme.pk/&opi=1"]
+    d[9] = [None, None, 31.5, 74.3]
+    d[10] = "0x1:0x2"
+    d[11] = "Acme Dental"
+    d[13] = ["Dental clinic", "Dentist"]
+    d[18] = "Acme Dental, Main Blvd, Lahore"
+    d[30] = "Asia/Karachi"
+    d[78] = "ChIJ-test"
+    d[178] = [["+92 300 0000000"]]
+    d[183] = [None, None, [None, None, ["GCV3+Q2 Lahore"]]]
+    d[203] = [
+        [
+            ["Monday", 1, [2026, 11, 30], [["11 AM–9 PM", [[11], [21]]]]],
+            ["Sunday", 7, [2026, 11, 29], [["Closed"]]],
+        ]
+    ]
+    jd = [None] * 7
+    jd[6] = d
+    return ")]}'\n" + json.dumps(jd)
+
+
+def test_parse_place():
+    from scrape_any import maps
+
+    row = maps.parse_place(_place_array(), "https://www.google.com/maps/place/Acme")
+    assert row["name"] == "Acme Dental" and row["category"] == "Dental clinic"
+    assert row["address"] == "Main Blvd, Lahore"  # name prefix removed
+    assert row["website"] == "https://acme.pk/"  # Google redirect unwrapped
+    assert row["phone"] == "+92 300 0000000" and row["rating"] == 4.7 and row["reviews_count"] == 123
+    assert (row["latitude"], row["longitude"]) == (31.5, 74.3) and row["plus_code"] == "GCV3+Q2 Lahore"
+    assert row["hours"] == {"Monday": "11 AM–9 PM", "Sunday": "Closed"}
+    assert row["price_range"] == "$$" and row["place_id"] == "ChIJ-test"
+    assert maps.parse_place("not json") is None and maps.parse_place(")]}'[1,2]") is None
+
+
+def test_maps_job_keeps_queries_and_dedupes_by_place():
+    j = Job(urls=["dentists in Lahore"], maps=True)
+    j.validate()
+    assert j.urls == ["dentists in Lahore"]
+    rep = Report()
+    c = Collector(None, "auto", rep)
+    assert c.add({"_kind": "maps", "place_id": "A", "name": "x"})
+    assert not c.add({"_kind": "maps", "place_id": "A", "name": "x (other link)"})
+    assert rep.duplicates == 1
+
+
+def test_maps_link_dedupe_key():
+    from scrape_any import maps
+
+    a = "https://www.google.com/maps/place/A/data=!4m7!3m6!1s0x39:0xce!8m2?authuser=0&hl=en"
+    b = "https://www.google.com/maps/place/A+Clinic/data=!4m7!3m6!1s0x39:0xce!8m2?rclk=1"
+    assert maps.PLACE_ID_RE.search(a).group(1) == maps.PLACE_ID_RE.search(b).group(1) == "0x39:0xce"

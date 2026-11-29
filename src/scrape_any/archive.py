@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from urllib.parse import quote, urlparse
 
 WAYBACK = "https://web.archive.org"
@@ -29,7 +29,7 @@ def normalize_when(when: str | None) -> str:
     """'latest' / 'earliest' / '2019' / '2019-05-01' / '20190501123000' -> a Wayback timestamp."""
     w = (when or "latest").strip().lower()
     if w in ("latest", "newest", "now", "last"):
-        return datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
+        return datetime.now(UTC).strftime("%Y%m%d%H%M%S")
     if w in ("earliest", "oldest", "first"):
         return "1"
     digits = re.sub(r"[^0-9]", "", w)
@@ -75,12 +75,7 @@ def snapshot_time(archive_url: str) -> str | None:
         return None
     ts = m.group(1).ljust(14, "0")
     try:
-        return (
-            datetime.strptime(ts, "%Y%m%d%H%M%S")
-            .replace(tzinfo=timezone.utc)
-            .isoformat()
-            .replace("+00:00", "Z")
-        )
+        return datetime.strptime(ts, "%Y%m%d%H%M%S").replace(tzinfo=UTC).isoformat().replace("+00:00", "Z")
     except ValueError:
         return None
 

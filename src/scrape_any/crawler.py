@@ -16,7 +16,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from urllib.parse import urljoin, urlparse
 
-from . import archive, discover, extract
+from . import archive, discover, extract, maps
 from .fetcher import Fetcher, FetchOptions, FetchResult
 
 log = logging.getLogger("scrape_any")
@@ -59,6 +59,11 @@ class Job:
     wayback_urls: bool = False  # rows = every archived URL of each domain
     date_from: str | None = None
     date_to: str | None = None
+    # Google Maps: urls are search phrases ("dentists in Lahore") or Maps place/search URLs
+    maps: bool = False
+    maps_max: int = 20  # places per search phrase
+    maps_lang: str = "en"
+    maps_emails: bool = False  # visit each business website for emails and socials
 
     @property
     def archive_mode(self) -> bool:
@@ -77,6 +82,9 @@ class Job:
         for rx in (self.include, self.exclude):
             if rx:
                 re.compile(rx)
+        if self.maps:
+            self.urls = [u.strip() for u in self.urls if u.strip()]
+            return
         self.urls = [u if re.match(r"https?://", u) else "https://" + u for u in self.urls]
         if self.wayback:
             archive.normalize_when(self.wayback)  # raises on a bad date
@@ -143,6 +151,8 @@ class Collector:
             return row.get(self.dedupe) or None
         if row.get("_kind") == "page":
             return ("page", row.get("url"))
+        if row.get("_kind") == "maps":
+            return ("maps", row.get("place_id") or row.get("maps_url"))
         return tuple(
             sorted((k, str(v)) for k, v in row.items() if not k.startswith("_") and k != "source_url")
         )
@@ -158,7 +168,7 @@ class Collector:
                 return False
             self.seen.add(key)
         self.report.rows += 1
-        if row.get("_kind") in ("item", "contacts"):
+        if row.get("_kind") in ("item", "contacts", "maps"):
             for k, v in row.items():
                 if not k.startswith("_") and k != "source_url":
                     self.report.empty_fields.setdefault(k, 0)
@@ -242,7 +252,7 @@ class Runner:
         return [{"_kind": "page", **rec}]
 
     # -- contacts mode: one row per site
-    def _contacts_for(self, fetcher: Fetcher, robots, start: str) -> dict | None:
+    def _contacts_for(self, fetcher: Fetcher, robots, start: str, max_subpages: int = 5) -> dict | None:
         res = self._get(fetcher, robots, start)
         if res is None:
             return None
@@ -254,7 +264,7 @@ class Runner:
             for u in extract.links(res.page, final)
             if _host(u) == _host(final) and CONTACT_HINT.search(urlparse(u).path) and not SKIP_EXT.search(u)
         ]
-        for u in candidates[:5]:
+        for u in candidates[:max_subpages]:
             sub = self._get(fetcher, robots, u)
             if sub is None:
                 continue
@@ -276,6 +286,63 @@ class Runner:
             "socials": merged["socials"],
             "pages_checked": pages,
         }
+
+    # -- Google Maps mode
+    def _maps(self, fetcher: Fetcher, robots) -> Iterator[dict]:
+        job = self.job
+        log.warning(maps.MAPS_NOTICE)
+        sess = fetcher._browser_session()
+        kw = {"proxy": fetcher._proxy()} if job.fetch.proxies else {}
+        timeout = job.fetch.timeout * 1000 * 2
+        for query in job.urls:
+            if self.collector.full:
+                break
+            if query.startswith("http") and "/maps/place/" in query:
+                links = [query]
+            else:
+                q = query
+                if query.startswith("http") and "/maps/search/" in query:
+                    q = urlparse(query).path.split("/maps/search/", 1)[1].split("/")[0].replace("+", " ")
+                try:
+                    links = maps.search(sess, q, job.maps_max, job.maps_lang, timeout, **kw)
+                except Exception as e:
+                    self.report.pages_failed += 1
+                    self.report.failures.append(
+                        {"url": query, "error": f"search failed: {e.__class__.__name__}: {str(e)[:200]}"}
+                    )
+                    log.warning("%s: Maps search failed: %s", query, e)
+                    continue
+                log.info("%s: %d place(s) found", query, len(links))
+            for link in links:
+                if self.collector.full:
+                    break
+                self._polite_wait(None, link)
+                try:
+                    row = maps.place(sess, link, timeout, **kw)
+                except Exception as e:
+                    row, err = None, f"{e.__class__.__name__}: {str(e)[:200]}"
+                else:
+                    err = "place data not found on the page"
+                if not row:
+                    self.report.pages_failed += 1
+                    self.report.failures.append({"url": link, "error": err})
+                    log.warning("%s: %s", link[:90], err)
+                    continue
+                self.report.pages_ok += 1
+                if job.maps_emails:
+                    row["emails"], row["socials"] = [], {}
+                    if row.get("website"):
+                        c = self._contacts_for(fetcher, robots, row["website"], max_subpages=3)
+                        if c:
+                            row["emails"], row["socials"] = c["emails"], c["socials"]
+                            if not row["phone"] and c["phones"]:
+                                row["phone"] = c["phones"][0]
+                out = {"_kind": "maps", "source_url": query, **row}
+                if self.collector.add(out):
+                    log.info(
+                        "ok %s | %s | %s", row["name"], row.get("phone") or "-", row.get("website") or "-"
+                    )
+                    yield out
 
     def _get(self, fetcher: Fetcher, robots, url: str) -> FetchResult | None:
         if robots and not robots.allowed(url):
@@ -317,6 +384,11 @@ class Runner:
             if job.respect_robots or job.sitemap:
                 robots = discover.Robots(lambda u: fetcher.http(u, retries=0, timeout=10))
             robots_for_checks = robots if job.respect_robots else None
+
+            if job.maps:
+                yield from self._maps(fetcher, robots_for_checks)
+                self.report.fetch_stats = fetcher.stats
+                return
 
             if job.wayback_list or job.wayback_urls:
                 get = lambda u: fetcher.http(u, retries=2, timeout=max(job.fetch.timeout, 60))  # noqa: E731

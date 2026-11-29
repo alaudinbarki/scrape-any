@@ -13,18 +13,20 @@ Status: FILLED 2026-11-29. What exists at v0.1.0, how it was verified, and what 
 | Contacts | test `test_contacts_merges_contact_page` |
 | API capture, screenshots | live: 3 XHR calls captured on `/scroll`; 2.0 MB full-page PNG of books.toscrape.com |
 | Wayback page / list / URLs | live: example.com 2002, 2005 and 2015 copies; 14 captures 2010–2013 |
-| Docs, CI workflow, Dockerfile, MIT license | this commit |
+| Docs, CI workflow, Dockerfile, MIT license | commit 9d3ebb3 |
+| v0.2.0 Google Maps mode + `google_maps` MCP tool | live: 8 cafés Islamabad in 40 s; 4 Lahore dentists with emails for 3; tests 36/36 |
 
 ## 2. Not done or not verified
 
-- CI workflow and Docker image are written but have not run yet (they will on first push and build).
+- CI has not run: GitHub refused to start jobs on 2026-11-29 ("account is locked due to a billing issue"). Docker image not built yet.
 - archive.today path: not reachable from the author's network on 2026-11-29; untested.
 - `--profile` login reuse and `--real-chrome`: wired to Scrapling options, not exercised live yet.
 - The package name `scrape-any` was free on PyPI on 2026-11-29 (HTTP 404 on `/pypi/scrape-any/json`); not published.
 
 ## 3. Next (ordered)
 
-1. Push to GitHub; confirm CI is green on 3.10 / 3.12 / 3.13.
+0. Google Maps: grid search for whole-city coverage (one search returns ~120 places max); reviews text.
+1. Push to GitHub; confirm CI is green on 3.12 / 3.13.
 2. Publish to PyPI (`uv build && uv publish`) after CI passes.
 3. Optional concurrency (`--concurrency N`, per-host limit 1) for multi-host URL lists.
 4. Change watch: compare a page with its last Wayback capture or a previous run (`--diff`).

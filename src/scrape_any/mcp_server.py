@@ -9,6 +9,7 @@ page can contain text written to manipulate an AI agent (prompt injection).
 from __future__ import annotations
 
 import json
+import logging
 import tempfile
 from typing import Any
 
@@ -27,7 +28,7 @@ from . import output
 from .crawler import Job, run
 from .fetcher import FetchOptions, quiet_scrapling
 
-quiet_scrapling()
+quiet_scrapling(logging.CRITICAL)
 mcp = FastMCP("scrape-any")
 
 UNTRUSTED = (
@@ -230,6 +231,25 @@ async def screenshot(
     if not path:
         return f"Could not capture {url}. {_report_line(rep)}"
     return Image(path=path)
+
+
+@mcp.tool()
+async def google_maps(query: str, max_results: int = 20, with_emails: bool = False, lang: str = "en") -> str:
+    """Search Google Maps ("dentists in Lahore", "cafes near Shoreditch London") and return one JSON row per
+    business: name, category, address, phone, website, rating, reviews_count, hours, coordinates, place_id.
+    with_emails=True also reads each business website for emails and social profiles (slower).
+    Note: Google's robots.txt disallows /maps/ and its Terms forbid automated access."""
+    job = Job(
+        urls=[query],
+        maps=True,
+        maps_max=max_results,
+        maps_lang=lang,
+        maps_emails=with_emails,
+        max_items=max_results,
+        delay=1.0,
+    )
+    rows, rep = await _go(job)
+    return UNTRUSTED + json.dumps({"places": rows, "report": rep}, ensure_ascii=False, indent=1)
 
 
 @mcp.tool()
