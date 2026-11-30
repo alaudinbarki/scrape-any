@@ -423,3 +423,72 @@ def test_licence_job_needs_no_urls():
     j.validate()
     with pytest.raises(ValueError):
         Job(urls=[], licenses=["atlantis"]).validate()
+
+
+# -- licence -> Google Maps decision (no browser: maps calls are faked)
+def _lookup(monkeypatch, state, places):
+    from scrape_any import crawler, maps
+    from scrape_any.crawler import Runner
+
+    monkeypatch.setattr(
+        maps,
+        "search_detail",
+        lambda *a, **k: {"state": state, "links": [f"u{i}" for i in range(len(places))]},
+    )
+    it = iter(places)
+    monkeypatch.setattr(maps, "place", lambda *a, **k: next(it))
+    r = Runner(Job(urls=[], licenses=["chicago"]))
+    row = {
+        "name": "Pazza Pizza",
+        "legal_name": "",
+        "address": "2037 W Roscoe St 1",
+        "city": "Chicago",
+        "state": "IL",
+    }
+    return crawler.Runner._maps_lookup(r, object(), row)
+
+
+def _place(name, address, website=""):
+    return {
+        "name": name,
+        "address": address,
+        "website": website,
+        "rating": 4.5,
+        "reviews_count": 9,
+        "maps_url": "m",
+        "phone": "",
+    }
+
+
+def test_unreadable_google_is_never_not_on_google(monkeypatch):
+    assert _lookup(monkeypatch, "unreadable", [])["lead_status"] == "lookup_failed"
+    assert _lookup(monkeypatch, "results", [None, None])["lead_status"] == "lookup_failed"
+
+
+def test_google_no_results_is_not_on_google(monkeypatch):
+    assert _lookup(monkeypatch, "none", [])["lead_status"] == "not_on_google"
+
+
+def test_other_branch_is_not_this_location(monkeypatch):
+    out = _lookup(
+        monkeypatch, "results", [_place("Pazza Pizza", "1158 W Taylor St, Chicago", "https://p.example")]
+    )
+    assert out["lead_status"] == "not_on_google" and "another location" in out["google_note"]
+
+
+def test_same_name_same_street_number_matches(monkeypatch):
+    out = _lookup(
+        monkeypatch,
+        "results",
+        [_place("Pazza Pizza", "1158 W Taylor St"), _place("Pazza Pizza", "2037 W Roscoe St, Chicago")],
+    )
+    assert out["lead_status"] == "no_website" and out["maps_match"] == 1.0
+
+
+def test_same_location_helper():
+    from scrape_any import licenses as L
+
+    assert L.same_location("2037 W Roscoe St 1", "1158 W Taylor St") is False
+    assert L.same_location("2037 W Roscoe St", "2037 W Roscoe St, Chicago") is True
+    assert L.same_location("W Roscoe St", "2037 W Roscoe St") is None
+    assert L.same_location("12 Main St", "120 Main St") is False

@@ -176,6 +176,9 @@ Claude Desktop, Cursor or any MCP client:
 
 Claude Code: `claude mcp add scrape-any -- scrape-any-mcp`
 
+**Prefer a skill instead of MCP?** [`skills/scrape-any/`](skills/scrape-any/) is a ready SKILL.md package (Claude
+Code, Codex, Cursor and other agents that read SKILL.md): copy the folder into your agent's skills directory.
+
 | Tool | What the agent gets |
 |---|---|
 | `scrape_page` | a page as Markdown (or full JSON), with automatic switching to the browser |
@@ -223,20 +226,21 @@ scrape-any --licenses data.example.gov/abcd-1234 --date-field issue_date      # 
 Every city comes out in the same shape: `name, legal_name, category, address, city, state, zip,
 country, phone, start_date, license_id, latitude, longitude, source, dataset_url`.
 
-`--licenses-enrich` looks each business up on Google Maps (strip unit numbers, search, then accept
-the place only if at least half the licence name's words match, so a previous tenant at the same
-address is not mistaken for it) and adds **`lead_status`**:
+`--licenses-enrich` looks each business up on Google Maps (strip unit numbers, search, check up to 3
+results) and accepts a place only when at least half the licence name's words match **and** the street
+number matches, so neither a previous tenant at the address nor another branch of a chain is mistaken
+for it. It adds **`lead_status`** and a `google_note` explaining the decision:
 
 | `lead_status` | Means | Pitch |
 |---|---|---|
-| `not_on_google` | no matching Google listing | hottest: no web presence at all |
+| `not_on_google` | Google answered and no result is this business at this address | hottest: no web presence at all |
 | `no_website` | listed on Google, no website | hot: "you need a site" |
 | `has_website` | has a site | lower priority (SEO, ads) |
-| `lookup_failed` | Maps errored | run again later |
+| `lookup_failed` | Google could not be read (block, limited view, slow load); never counted as not_on_google | run again later |
 
 …plus `maps_name, website, rating, reviews_count, maps_url, maps_match`, and the Maps phone when the
-licence had none. Measured 2026-11-29: Chicago food licences, last 7 days, first 6: 5 `not_on_google`
-(spot-checked by name search: no listing), 1 `has_website`. NYC home-improvement, 14 days: phones on the
+licence had none. Measured 2026-11-30 on three known cases: a new Pazza Pizza branch → `not_on_google` (note: same name at
+the Taylor St location), Lou Malnati's at 439 N Wells → `has_website`, an invented bakery → `not_on_google`. NYC home-improvement, 14 days: phones on the
 licence itself.
 
 The licence data is public open data read through the official Socrata API (no key; set nothing). The
@@ -332,7 +336,7 @@ Archive mode never contacts the live site, so it skips the live site's robots.tx
 
 ```bash
 uv venv && uv pip install -e ".[dev]"
-pytest -q            # 49 tests, offline: they use a local test website in tests/fixtures/site
+pytest -q            # 54 tests, offline: they use a local test website in tests/fixtures/site
 ruff check src tests && ruff format --check src tests
 ```
 

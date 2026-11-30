@@ -22,7 +22,7 @@ and `archive.py`.
 | `page` | full page record | `url, status, title, description, canonical, language, h1[], h2[], og_image, emails[], phones[], socials{name: [url]}, links[], images[], tables[[[cell]]], jsonld[], text, word_count, fetched_via` (+ `markdown`, `api[{url, method, status, data}]`, `screenshot`, `snapshot_url`, `snapshot_time`) |
 | `item` | `--item` / `--select` | `source_url`, user fields, or `match` (+ `snapshot_*` in archive mode) |
 | `contacts` | `--contacts` | `source_url, site, title, emails[], phones[], socials{}, pages_checked[]` |
-| `license` | `--licenses` | `source_url` (dataset), `name, legal_name, category, address, city, state, zip, country, phone, start_date, license_id, latitude, longitude, source, dataset_url` (+ `lead_status, maps_name, website, rating, reviews_count, maps_url, maps_match` with `--licenses-enrich`) |
+| `license` | `--licenses` | `source_url` (dataset), `name, legal_name, category, address, city, state, zip, country, phone, start_date, license_id, latitude, longitude, source, dataset_url` (+ `lead_status, maps_name, website, rating, reviews_count, maps_url, maps_match, google_note` with `--licenses-enrich`) |
 | `maps` | `--maps` | `source_url` (the search phrase), `name, category, categories[], address, phone, website, rating, reviews_count, price_range, status, description, hours{day: text}, latitude, longitude, plus_code, timezone, place_id, data_id, thumbnail, reviews_url, maps_url` (+ `emails[]`, `socials{}` with `--maps-emails`) |
 | `archive` | `--wayback-list` | `source_url, url, snapshot_time, timestamp, status, mimetype, digest, length, snapshot_url, raw_url` |
 | `archive` | `--wayback-urls` | `source_url, url, first_seen, status, mimetype, length, raw_url` |

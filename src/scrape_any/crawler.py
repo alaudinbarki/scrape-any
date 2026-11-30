@@ -389,50 +389,78 @@ class Runner:
                     yield out
 
     def _maps_lookup(self, sess, row: dict) -> dict:
-        """Find the licence on Google Maps. Only accept it when the names clearly match.
+        """Find this licence's location on Google Maps.
 
-        lead_status: not_on_google (no matching listing: hottest), no_website (listed, no site: hot),
-        has_website, or lookup_failed (Maps errored; try again later).
+        A place counts as this business only when the name matches (>= half its words) AND, when both
+        sides have one, the street number matches; a chain's other branch is not this location.
+        lead_status: not_on_google (Google answered and nothing matched: hottest), no_website (this
+        location is listed without a site), has_website, or lookup_failed (Google could not be read;
+        never reported as not_on_google).
         """
-        empty = {
-            "lead_status": "not_on_google",
+        base = {
+            "lead_status": "lookup_failed",
             "maps_name": "",
             "website": "",
             "rating": None,
             "reviews_count": None,
             "maps_url": "",
             "maps_match": 0.0,
+            "google_note": "",
         }
         street = licenses.street_only(row["address"])
         q = ", ".join(x for x in (row["name"], street, row["city"], row["state"]) if x)
         timeout = self.job.fetch.timeout * 1000 * 2
         try:
-            links = maps.search(sess, q, 1, self.job.maps_lang, timeout)
-            place = maps.place(sess, links[0], timeout) if links else None
+            found = maps.search_detail(sess, q, 3, self.job.maps_lang, timeout)
         except Exception as e:
-            log.info("%s: Maps lookup failed (%s)", row["name"], e.__class__.__name__)
-            return {**empty, "lead_status": "lookup_failed"}
-        if not place:
-            return empty
-        score = max(
-            licenses.name_match(row["name"], place["name"]),
-            licenses.name_match(row.get("legal_name", ""), place["name"]),
-        )
-        if score < 0.5:  # Maps showed a different business (often the previous tenant)
-            return {**empty, "maps_match": score}
-        out = {
-            "lead_status": "has_website" if place["website"] else "no_website",
-            "maps_name": place["name"],
-            "website": place["website"],
-            "rating": place["rating"],
-            "reviews_count": place["reviews_count"],
-            "maps_url": place["maps_url"],
-            "maps_match": score,
+            log.info("%s: Maps search failed (%s)", row["name"], e.__class__.__name__)
+            return {**base, "google_note": f"search failed: {e.__class__.__name__}"}
+        if found["state"] == "unreadable":
+            return {**base, "google_note": "Google page could not be read (block, limited view or slow load)"}
+        if found["state"] == "none":
+            return {**base, "lead_status": "not_on_google", "google_note": "Google returned no results"}
+        best, unreadable, other = 0.0, 0, ""
+        for link in found["links"][:3]:
+            try:
+                place = maps.place(sess, link, timeout)
+            except Exception:
+                place = None
+            if not place:
+                unreadable += 1
+                continue
+            score = max(
+                licenses.name_match(row["name"], place["name"]),
+                licenses.name_match(row.get("legal_name", ""), place["name"]),
+            )
+            best = max(best, score)
+            if score < 0.5:
+                continue
+            here = licenses.same_location(row["address"], place["address"])
+            if here is False:  # same name, another address: a different branch
+                other = other or f"same name at {place['address']} (another location)"
+                continue
+            out = {
+                "lead_status": "has_website" if place["website"] else "no_website",
+                "maps_name": place["name"],
+                "website": place["website"],
+                "rating": place["rating"],
+                "reviews_count": place["reviews_count"],
+                "maps_url": place["maps_url"],
+                "maps_match": score,
+                "google_note": "" if here else "street number not checked",
+            }
+            if not row.get("phone") and place.get("phone"):
+                out["phone"] = place["phone"]
+            log.info("maps: %s -> %s (%s)", row["name"], place["name"], out["lead_status"])
+            return out
+        if unreadable and unreadable == len(found["links"][:3]):
+            return {**base, "maps_match": best, "google_note": "result pages could not be read"}
+        return {
+            **base,
+            "lead_status": "not_on_google",
+            "maps_match": best,
+            "google_note": other or "no matching listing in Google's results",
         }
-        if not row.get("phone") and place.get("phone"):
-            out["phone"] = place["phone"]
-        log.info("maps: %s -> %s (%s)", row["name"], place["name"], out["lead_status"])
-        return out
 
     # -- Google Maps mode
     def _maps(self, fetcher: Fetcher, robots) -> Iterator[dict]:

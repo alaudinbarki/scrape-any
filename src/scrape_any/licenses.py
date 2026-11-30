@@ -433,6 +433,19 @@ def name_match(a: str, b: str) -> float:
     return round(len(ta & tb) / len(ta), 2)
 
 
+def street_number(address: str) -> str:
+    m = re.match(r"\s*(\d+[a-z]?)\b", address or "", re.I)
+    return m.group(1).lower() if m else ""
+
+
+def same_location(licence_address: str, place_address: str) -> bool | None:
+    """True/False when both addresses have a street number to compare, None when one is missing."""
+    num = street_number(licence_address)
+    if not num or not place_address:
+        return None
+    return bool(re.search(rf"(^|[\s,#]){re.escape(num)}\b", place_address.lower()))
+
+
 def presets_table() -> str:
     rows = [f"  {s.key:<14} {s.label:<24} {s.domain}/{s.dataset}  {s.note}" for s in SOURCES.values()]
     return "Business-licence sources (verified 2026-11-29):\n" + "\n".join(rows)

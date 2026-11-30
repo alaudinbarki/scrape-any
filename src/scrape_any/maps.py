@@ -155,21 +155,51 @@ def _place_links(page) -> list[str]:
     return out
 
 
-def search(
+NO_RESULTS_TEXT = ("can't find", "can\u2019t find", "no results found", "did not match any")
+
+
+def search_detail(
     sess, query: str, max_results: int = 20, lang: str = "en", timeout_ms: int = 60000, **fetch_kw
-) -> list[str]:
-    """Place URLs for a Maps search, scrolling the result list as needed."""
-    found: dict = {"links": []}
+) -> dict:
+    """Place URLs for a Maps search, and what the page showed.
+
+    state: "results" (a result list), "single" (Google jumped to one place), "none" (Google said it found
+    nothing), or "unreadable" (neither: a block, a limited view or a slow load). Callers must not treat
+    "unreadable" as "this business is not on Google".
+    """
+    found: dict = {"links": [], "state": "unreadable"}
 
     def action(page):
         _consent(page)
         if "/maps/place/" in page.url:  # Google jumped straight to a single place
-            found["links"] = [page.url]
+            found.update(links=[page.url], state="single")
             return page
-        try:
-            page.wait_for_selector('div[role="feed"]', timeout=20000)
-        except Exception:
-            found["links"] = _place_links(page)
+        # Wait for a definite answer. A place heading can render ~2 s before Google redirects a
+        # one-result search to the place URL, so a heading alone is not an answer.
+        for _ in range(48):
+            if "/maps/place/" in page.url:
+                found.update(links=[page.url], state="single")
+                return page
+            if page.locator('div[role="feed"]').count():
+                break
+            try:
+                if any(t in page.inner_text("body")[:3000].lower() for t in NO_RESULTS_TEXT):
+                    found["state"] = "none"
+                    return page
+            except Exception:
+                pass
+            page.wait_for_timeout(250)
+        if not page.locator('div[role="feed"]').count():
+            body = ""
+            try:
+                body = page.inner_text("body")[:3000].lower()
+            except Exception:
+                pass
+            links = _place_links(page)
+            if links:
+                found.update(links=links, state="results")
+            elif any(t in body for t in NO_RESULTS_TEXT):
+                found["state"] = "none"
             return page
         feed = page.locator('div[role="feed"]')
         last, stuck = 0, 0
@@ -186,13 +216,22 @@ def search(
             except Exception:
                 break
             page.wait_for_timeout(1300)
-        found["links"] = _place_links(page)
+        links = _place_links(page)
+        found.update(links=links, state="results" if links else "none")
         return page
 
     sess.fetch(
         search_url(query, lang), page_action=action, timeout=timeout_ms, network_idle=False, **fetch_kw
     )
-    return found["links"][:max_results]
+    found["links"] = found["links"][:max_results]
+    return found
+
+
+def search(
+    sess, query: str, max_results: int = 20, lang: str = "en", timeout_ms: int = 60000, **fetch_kw
+) -> list[str]:
+    """Place URLs for a Maps search, scrolling the result list as needed."""
+    return search_detail(sess, query, max_results, lang, timeout_ms, **fetch_kw)["links"]
 
 
 def place(sess, url: str, timeout_ms: int = 60000, **fetch_kw) -> dict | None:

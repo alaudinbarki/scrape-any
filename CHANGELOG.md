@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.1 — 2026-11-30
+
+- **Fix: `--licenses-enrich` could report wrong `lead_status`.** (1) A chain's other branch with the same
+  name was accepted as the new business (measured: "Pazza Pizza, 2037 W Roscoe St" matched the Taylor St
+  branch and reported its website). A place now also needs the same street number. (2) A Google page that
+  could not be read was reported as `not_on_google`; it is now `lookup_failed`. (3) One-result searches
+  redirect to the place page ~2 s after the heading renders; the search now waits for a definite answer.
+- New column `google_note` explains each decision ("same name at … (another location)", "Google returned
+  no results", "Google page could not be read …").
+- Up to 3 Google results are checked per licence instead of 1.
+
 ## 0.4.0 — 2026-11-29
 
 - **`--new-only`** for daily runs: outputs only rows no earlier run of the same job delivered (first run

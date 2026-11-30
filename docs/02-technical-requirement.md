@@ -63,6 +63,9 @@ Status: FILLED 2026-11-29 from `pyproject.toml`, `src/scrape_any/*.py` and the i
   as duplicates, not as "delivered". The store is saved by the caller after output is written
   (`cli.main`, `crawler.run`), never inside the run loop. Licence and Maps paths call
   `Collector.delivered_before` before enrichment to skip the browser for known rows.
+- **Licence → Google match** (`Runner._maps_lookup`, 0.4.1): `maps.search_detail` reports `results | single |
+  none | unreadable`; only `none`, or readable results with no name+street-number match, give
+  `not_on_google`; unreadable pages give `lookup_failed`. Street numbers via `licenses.same_location`.
 - **TLS roots**: `Fetcher.http` passes `verify=certifi.where()`. curl_cffi's bundled CA list lacks
   GlobalSign Root R46 (data.cityofchicago.org failed with curl error 60 on 2026-11-29; OpenSSL verified it).
 - **Scrapling logging** is forced quiet after import (`fetcher.quiet_scrapling`), because Scrapling
