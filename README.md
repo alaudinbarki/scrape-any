@@ -176,6 +176,8 @@ Claude Desktop, Cursor or any MCP client:
 
 Claude Code: `claude mcp add scrape-any -- scrape-any-mcp`
 
+**Try it before installing:** scrape-any is listed on [Glama](https://glama.ai/mcp/servers/alaudinbarki/scrape-any), where you can browse its tools, check its quality score and test it online with the [MCP Inspector](https://glama.ai/mcp/inspector).
+
 **Prefer a skill instead of MCP?** [`skills/scrape-any/`](skills/scrape-any/) is a ready SKILL.md package (Claude
 Code, Codex, Cursor and other agents that read SKILL.md): copy the folder into your agent's skills directory.
 In Claude Code you can install it as a plugin in one step:
