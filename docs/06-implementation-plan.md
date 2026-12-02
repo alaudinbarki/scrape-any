@@ -2,6 +2,15 @@
 
 Status: FILLED 2026-11-29. What exists at v0.1.0, how it was verified, and what comes next.
 
+## 0. Distribution (2026-12-02)
+
+- **Claude Code plugin:** `.claude-plugin/plugin.json` + `.claude-plugin/marketplace.json` (marketplace
+  `alaudinbarki-tools`, plugin source `./`, the skill in `skills/scrape-any/` is discovered automatically).
+  `claude plugin validate .` passes; a local `marketplace add` + `install` loaded `Skills (1) scrape-any`
+  (checked 2026-12-02, then removed). Users: `/plugin install scrape-any --marketplace alaudinbarki/scrape-any`.
+- **Listings:** Agensi (free, live), SkillHQ (free, published), MCP Marketplace ("Scrape Any MCP Server",
+  free, submitted 2026-12-02, pending review). Not on MCPize: it needs a local browser per install.
+
 ## 1. Done (v0.1.0, 2026-11-29)
 
 | Item | Verified by |

@@ -178,6 +178,11 @@ Claude Code: `claude mcp add scrape-any -- scrape-any-mcp`
 
 **Prefer a skill instead of MCP?** [`skills/scrape-any/`](skills/scrape-any/) is a ready SKILL.md package (Claude
 Code, Codex, Cursor and other agents that read SKILL.md): copy the folder into your agent's skills directory.
+In Claude Code you can install it as a plugin in one step:
+
+```
+/plugin install scrape-any --marketplace alaudinbarki/scrape-any
+```
 
 | Tool | What the agent gets |
 |---|---|

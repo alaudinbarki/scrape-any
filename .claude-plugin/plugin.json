@@ -1,0 +1,10 @@
+{
+  "name": "scrape-any",
+  "version": "0.4.1",
+  "description": "Scrape any website from your agent: clean Markdown, product lists to CSV or JSON, whole-site crawls, contact details, JavaScript-heavy pages through a real local browser, and past versions of pages from the Wayback Machine.",
+  "author": { "name": "Ala Ud Din Burki" },
+  "homepage": "https://github.com/alaudinbarki/scrape-any",
+  "repository": "https://github.com/alaudinbarki/scrape-any",
+  "license": "MIT",
+  "keywords": ["web-scraping", "markdown", "crawler", "wayback-machine", "data-extraction", "csv"]
+}

@@ -1,0 +1,12 @@
+{
+  "name": "alaudinbarki-tools",
+  "description": "Agent tools by Ala Ud Din Burki",
+  "owner": { "name": "Ala Ud Din Burki" },
+  "plugins": [
+    {
+      "name": "scrape-any",
+      "source": "./",
+      "description": "Scrape any website to Markdown, CSV or JSON, crawl sites, find contacts, and read old page versions from the Wayback Machine. Open source, runs locally, no API keys."
+    }
+  ]
+}
