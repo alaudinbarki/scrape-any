@@ -22,7 +22,10 @@ try:
     except ImportError:  # MCP Python SDK 1.x
         from mcp.server.fastmcp import FastMCP, Image
 except ImportError as e:  # pragma: no cover
-    raise SystemExit("The MCP server needs the 'mcp' extra:  pip install 'scrape-any[mcp]'") from e
+    raise SystemExit(
+        "The MCP server needs the 'mcp' extra:  "
+        "uv tool install 'scrape-any[mcp] @ git+https://github.com/alaudinbarki/scrape-any'"
+    ) from e
 
 from . import output
 from .crawler import Job, run

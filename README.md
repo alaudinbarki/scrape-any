@@ -64,10 +64,15 @@ is only used when needed.
 
 ## Install
 
+scrape-any is not on PyPI yet, so install it straight from GitHub:
+
 ```bash
-pip install "scrape-any[mcp]"     # or: uv tool install "scrape-any[mcp]"
+uv tool install "scrape-any[mcp] @ git+https://github.com/alaudinbarki/scrape-any@v0.4.1"
+# or: pip install "scrape-any[mcp] @ git+https://github.com/alaudinbarki/scrape-any@v0.4.1"
 scrapling install                 # one time: downloads the stealth browser (~200 MB)
 ```
+
+AI agents (Cline and others) can follow [`llms-install.md`](llms-install.md).
 
 From source:
 

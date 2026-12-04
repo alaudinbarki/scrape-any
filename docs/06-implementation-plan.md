@@ -34,6 +34,9 @@ Status: FILLED 2026-11-29. What exists at v0.1.0, how it was verified, and what 
 - archive.today path: not reachable from the author's network on 2026-11-29; untested.
 - `--profile` login reuse and `--real-chrome`: wired to Scrapling options, not exercised live yet.
 - The package name `scrape-any` was free on PyPI on 2026-11-29 (HTTP 404 on `/pypi/scrape-any/json`); not published.
+- Still not on PyPI on 2026-12-04, so README, LAUNCHGUIDE.md, `llms-install.md` and the MCP server's missing-extra
+  message point to the GitHub install pinned to `v0.4.1` (verified 2026-12-03 in a clean venv: installs, MCP server
+  starts, 11 tools). Switch them back to plain `pip install "scrape-any[mcp]"` once step 2 below is done.
 
 ## 3. Next (ordered)
 

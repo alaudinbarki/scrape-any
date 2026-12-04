@@ -16,7 +16,7 @@ scraper code. MIT licensed.
 
 ## Setup Requirements
 No API keys or accounts are needed.
-- Install: `pip install "scrape-any[mcp]"` (or `uv tool install "scrape-any[mcp]"`), then run `scrapling install` once to download the browser (~200 MB). https://github.com/alaudinbarki/scrape-any#install
+- Install (not on PyPI yet, so from GitHub): `uv tool install "scrape-any[mcp] @ git+https://github.com/alaudinbarki/scrape-any@v0.4.1"` (or the same spec with `pip install`), then run `scrapling install` once to download the browser (~200 MB). https://github.com/alaudinbarki/scrape-any#install
 
 ## Category
 Search & Web
