@@ -75,3 +75,11 @@ Out of scope (load-bearing):
   `--ignore-robots` is opt-in and documented as "with permission only".
 - Python ≥ 3.12; the browser needs a one-time `scrapling install` (~200 MB).
 - Agent safety: every MCP result is labelled untrusted data (`mcp_server.UNTRUSTED`).
+
+## Business model direction — Service-as-a-Software (owner rule, 2026-12-04)
+
+Owner direction, not a description of the current code: this product is to be sold as micro
+**Service-as-a-Software**, not classic SaaS. The buyer gets a finished result (a report, a fix, a
+delivered file or message) priced per job, instead of a tool or dashboard they must learn and run
+themselves on a monthly seat. Any new scope should be written as "we do X for you, you get Y".
+Full rule: `~/.claude/owner-rules.md` §5.
